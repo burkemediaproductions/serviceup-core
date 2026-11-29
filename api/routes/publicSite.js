@@ -44,7 +44,9 @@ async function loadSitePayload(db, gadgetSlug, pageSlug) {
 
   // 3) Find the page content_type (support both 'page' and 'pages')
   const { rows: ctRows } = await db.query(
-    `SELECT id FROM content_types WHERE slug IN ('page', 'pages') LIMIT 1`,
+    `SELECT id FROM content_types
+      WHERE slug IN ('page', 'pages') AND public_read_enabled = true
+      LIMIT 1`,
   );
   if (!ctRows.length) {
     const e = new Error('Content type "page/pages" not found');
@@ -128,7 +130,9 @@ router.get('/public/pages/:pageSlug', async (req, res) => {
 
     // No gadget: just load the page entry by slug.
     const { rows: ctRows } = await req.db.query(
-      `SELECT id FROM content_types WHERE slug IN ('page', 'pages') LIMIT 1`,
+      `SELECT id FROM content_types
+        WHERE slug IN ('page', 'pages') AND public_read_enabled = true
+        LIMIT 1`,
     );
     if (!ctRows.length) {
       return res

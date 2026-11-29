@@ -8,9 +8,9 @@
     "seed": "node seed.js",
     "check": "node scripts/check-source.mjs && node scripts/tenant-audit.mjs",
     "doctor": "node scripts/doctor.mjs",
-    "tenant:create": "node scripts/create-tenant.mjs"
-    ,"migrate": "node scripts/migrate.mjs"
-    ,"test": "node --test"
+    "tenant:create": "node scripts/create-tenant.mjs",
+    "migrate": "node scripts/migrate.mjs",
+    "test": "node --test"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.48.0",
@@ -18,6 +18,8 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
+    "express-rate-limit": "^8.7.5",
+    "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.2",
     "libphonenumber-js": "^1.12.26",
     "pg": "^8.11.5",

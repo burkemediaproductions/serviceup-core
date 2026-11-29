@@ -47,6 +47,7 @@ router.get("/", async (req, res) => {
         description,
         icon,
         is_system,
+        public_read_enabled,
         created_at,
         updated_at
       FROM content_types
@@ -81,6 +82,7 @@ router.post("/", requireAdmin, async (req, res) => {
       description = "",
       icon = null,
       is_system = false,
+      public_read_enabled = false,
     } = req.body || {};
 
     if (!slug || !label_singular || !label_plural) {
@@ -92,8 +94,8 @@ router.post("/", requireAdmin, async (req, res) => {
 
     const insertSql = `
       INSERT INTO content_types
-        (slug, type, label_singular, label_plural, description, icon, is_system, name)
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+        (slug, type, label_singular, label_plural, description, icon, is_system, name, public_read_enabled)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
       RETURNING *;
     `;
 
@@ -106,6 +108,7 @@ router.post("/", requireAdmin, async (req, res) => {
       icon,
       is_system,
       legacyName,
+      !!public_read_enabled,
     ]);
 
     res.status(201).json(rows[0]);
@@ -249,6 +252,7 @@ router.post("/import", requireAdmin, async (req, res) => {
           icon = COALESCE($6, icon),
           is_system = COALESCE($7, is_system),
           name = COALESCE($8, name),
+          public_read_enabled = COALESCE($9, public_read_enabled),
           updated_at = NOW()
         WHERE slug = $1
         RETURNING *;
@@ -265,6 +269,9 @@ router.post("/import", requireAdmin, async (req, res) => {
           ? contentType.is_system
           : false,
         labelPlural,
+        typeof contentType.public_read_enabled === "boolean"
+          ? contentType.public_read_enabled
+          : false,
       ]);
 
       contentTypeRow = updated.rows[0];
@@ -277,9 +284,9 @@ router.post("/import", requireAdmin, async (req, res) => {
       // INSERT new
       const insertTypeSql = `
         INSERT INTO content_types
-          (slug, type, label_singular, label_plural, description, icon, is_system, name)
+          (slug, type, label_singular, label_plural, description, icon, is_system, name, public_read_enabled)
         VALUES
-          ($1, $2, $3, $4, $5, $6, $7, $8)
+          ($1, $2, $3, $4, $5, $6, $7, $8, $9)
         RETURNING *;
       `;
 
@@ -292,6 +299,7 @@ router.post("/import", requireAdmin, async (req, res) => {
         contentType.icon ?? null,
         !!contentType.is_system,
         labelPlural,
+        contentType.public_read_enabled === true,
       ]);
 
       contentTypeRow = inserted.rows[0];
@@ -349,7 +357,7 @@ router.get("/:id", async (req, res) => {
     if (!resolvedId) return res.status(404).json({ error: "Content type not found" });
 
     const typeResult = await req.db.query(
-      `SELECT id, slug, type, label_singular, label_plural, description, icon, is_system
+      `SELECT id, slug, type, label_singular, label_plural, description, icon, is_system, public_read_enabled
        FROM content_types
        WHERE id = $1`,
       [resolvedId]
@@ -544,7 +552,7 @@ router.put("/:id", requireAdmin, async (req, res) => {
     const resolvedId = await resolveContentTypeId(req.db, id);
     if (!resolvedId) return res.status(404).json({ error: "Content type not found" });
 
-    const { slug, label_singular, label_plural, description, icon, type } = req.body || {};
+    const { slug, label_singular, label_plural, description, icon, type, public_read_enabled } = req.body || {};
 
     const updateSql = `
       UPDATE content_types
@@ -555,8 +563,9 @@ router.put("/:id", requireAdmin, async (req, res) => {
         description = COALESCE($4, description),
         icon = COALESCE($5, icon),
         type = COALESCE($6, type),
+        public_read_enabled = COALESCE($7, public_read_enabled),
         updated_at = NOW()
-      WHERE id = $7
+      WHERE id = $8
       RETURNING *;
     `;
 
@@ -567,6 +576,7 @@ router.put("/:id", requireAdmin, async (req, res) => {
       description,
       icon,
       type,
+      typeof public_read_enabled === 'boolean' ? public_read_enabled : null,
       resolvedId,
     ]);
 

@@ -72,6 +72,10 @@ export default function ListViewsSettings() {
   const [horizontalScroll, setHorizontalScroll] = useState(false);
   const [tableMinWidth, setTableMinWidth] = useState(1200);
   const [pageTitle, setPageTitle] = useState('');
+  const [searchEnabled, setSearchEnabled] = useState(false);
+  const [searchPlaceholder, setSearchPlaceholder] = useState('Search entries…');
+  const [searchFields, setSearchFields] = useState([]);
+  const [interactiveFilters, setInteractiveFilters] = useState([]);
 
   const [availableFields, setAvailableFields] = useState([]);
 
@@ -103,6 +107,24 @@ export default function ListViewsSettings() {
     setHorizontalScroll(display.horizontal_scroll === true);
     setTableMinWidth(Math.max(600, Number(display.min_width || 1200)));
     setPageTitle(String(view?.config?.page_title || view?.label || ''));
+  };
+
+  const applyListToolsConfig = (view) => {
+    const search = view?.config?.search || {};
+    setSearchEnabled(search.enabled === true);
+    setSearchPlaceholder(String(search.placeholder || 'Search entries…'));
+    setSearchFields(Array.isArray(search.fields) ? search.fields : []);
+    setInteractiveFilters(Array.isArray(view?.config?.interactive_filters)
+      ? view.config.interactive_filters.map((filter, index) => ({
+          id: filter.id || `filter_${index + 1}`,
+          label: filter.label || 'Filter',
+          field: filter.field || '',
+          taxonomy_slug: filter.taxonomy_slug || '',
+          control: ['dropdown', 'checkboxes', 'radio'].includes(filter.control)
+            ? filter.control : 'dropdown',
+          multiple: filter.multiple === true,
+        }))
+      : []);
   };
 
   // ---------------------------------------------
@@ -205,6 +227,8 @@ export default function ListViewsSettings() {
           return {
             key: fieldKey,
             label: f.label || f.name || fieldKey,
+            type: f.type || 'text',
+            config: f.config || {},
           };
         })
       : [];
@@ -289,6 +313,7 @@ export default function ListViewsSettings() {
       setTitleTemplate('');
           applySortConfig(null);
           applyTableDisplayConfig(null);
+          applyListToolsConfig(null);
           setDirty(false);
         } else {
           // Pick default or first view
@@ -335,6 +360,7 @@ export default function ListViewsSettings() {
           setTitleTemplate(String(tCfg.template || ""));
           applySortConfig(def);
           applyTableDisplayConfig(def);
+          applyListToolsConfig(def);
         }
       } catch (err) {
         console.error("[ListViews] load views error", err);
@@ -410,6 +436,7 @@ export default function ListViewsSettings() {
     }
     applySortConfig(v);
     applyTableDisplayConfig(v);
+    applyListToolsConfig(v);
     setDirty(false);
     setSaveMessage("");
     setError("");
@@ -435,6 +462,7 @@ export default function ListViewsSettings() {
     setDefaultRoles([role]);
     applySortConfig(null);
     applyTableDisplayConfig(null);
+    applyListToolsConfig(null);
 
     if (!columns || !columns.length) {
       const defaultCols = [
@@ -648,6 +676,21 @@ export default function ListViewsSettings() {
             horizontal_scroll: horizontalScroll,
             min_width: Math.max(600, Number(tableMinWidth || 1200)),
           },
+          search: {
+            enabled: searchEnabled,
+            placeholder: searchPlaceholder.trim() || 'Search entries…',
+            fields: searchFields,
+          },
+          interactive_filters: interactiveFilters
+            .filter((filter) => filter.field)
+            .map((filter, index) => ({
+              id: filter.id || `filter_${index + 1}`,
+              label: filter.label || 'Filter',
+              field: filter.field,
+              taxonomy_slug: filter.taxonomy_slug || '',
+              control: filter.control || 'dropdown',
+              multiple: filter.control === 'checkboxes' || filter.multiple === true,
+            })),
         },
       };
       // Send a single PUT request with all roles and default roles
@@ -697,6 +740,7 @@ export default function ListViewsSettings() {
           setColumns(cfgCols);
           applySortConfig(next);
           applyTableDisplayConfig(next);
+          applyListToolsConfig(next);
         } else {
           // fallback to default layout
           setActiveViewSlug('default');
@@ -711,6 +755,7 @@ export default function ListViewsSettings() {
           ]);
           applySortConfig(null);
           applyTableDisplayConfig(null);
+          applyListToolsConfig(null);
         }
       } catch (reloadErr) {
         console.error('[ListViews] reload after save error', reloadErr);
@@ -796,6 +841,8 @@ export default function ListViewsSettings() {
           { key: 'updated_at', label: 'Updated' },
         ]);
         applySortConfig(null);
+        applyTableDisplayConfig(null);
+        applyListToolsConfig(null);
         setDirty(false);
         bumpListViewsVersion(); // ✅ notify others
         navigate(`/admin/settings/list-views/${selectedTypeId}`);
@@ -823,6 +870,8 @@ export default function ListViewsSettings() {
             ];
         setColumns(cfgCols);
         applySortConfig(first);
+        applyTableDisplayConfig(first);
+        applyListToolsConfig(first);
         bumpListViewsVersion(); // ✅ notify others
         navigate(`/admin/settings/list-views/${selectedTypeId}/${first.slug}`);
       }
@@ -1243,6 +1292,153 @@ export default function ListViewsSettings() {
                   Entries without a value for the selected field appear last.
                 </small>
               </div>
+            </div>
+          </div>
+
+          <div className="su-card">
+            <div className="su-card-header">
+              <h2 className="su-card-title">Search and filters</h2>
+              <p className="su-card-subtitle">
+                Every control is optional and stored with this view for JSON imports and exports.
+              </p>
+            </div>
+            <div className="su-card-body su-grid su-gap-sm">
+              <label className="su-chip su-items-center su-gap-xs">
+                <input
+                  type="checkbox"
+                  checked={searchEnabled}
+                  onChange={(event) => { setSearchEnabled(event.target.checked); setDirty(true); }}
+                />
+                Enable live search for this view
+              </label>
+              {searchEnabled && (
+                <>
+                  <label className="su-label">
+                    Search placeholder
+                    <input
+                      className="su-input"
+                      value={searchPlaceholder}
+                      onChange={(event) => { setSearchPlaceholder(event.target.value); setDirty(true); }}
+                    />
+                  </label>
+                  <label className="su-label">
+                    Searchable fields
+                    <select
+                      className="su-select"
+                      multiple
+                      value={searchFields}
+                      onChange={(event) => {
+                        setSearchFields(Array.from(event.target.selectedOptions).map((option) => option.value));
+                        setDirty(true);
+                      }}
+                      style={{ minHeight: 120 }}
+                    >
+                      {availableFields.map((field) => (
+                        <option key={field.key} value={field.key}>{field.label || field.key}</option>
+                      ))}
+                    </select>
+                    <small className="su-text-muted">If none are selected, visible columns are searched.</small>
+                  </label>
+                </>
+              )}
+
+              <div className="su-flex su-justify-between su-items-center su-mt-sm">
+                <strong>Taxonomy and field filters</strong>
+                <button
+                  type="button"
+                  className="su-btn su-btn-sm su-btn-ghost"
+                  onClick={() => {
+                    setInteractiveFilters((current) => [...current, {
+                      id: `filter_${Date.now()}`,
+                      label: 'Filter',
+                      field: '',
+                      taxonomy_slug: '',
+                      control: 'dropdown',
+                      multiple: false,
+                    }]);
+                    setDirty(true);
+                  }}
+                >
+                  + Add filter
+                </button>
+              </div>
+              {interactiveFilters.map((filter, index) => (
+                <div key={filter.id || index} className="su-card su-card-body su-grid su-gap-xs">
+                  <label className="su-label">
+                    Label
+                    <input
+                      className="su-input"
+                      value={filter.label}
+                      onChange={(event) => {
+                        setInteractiveFilters((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, label: event.target.value } : item));
+                        setDirty(true);
+                      }}
+                    />
+                  </label>
+                  <label className="su-label">
+                    Field
+                    <select
+                      className="su-select"
+                      value={filter.field}
+                      onChange={(event) => {
+                        setInteractiveFilters((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, field: event.target.value } : item));
+                        setDirty(true);
+                      }}
+                    >
+                      <option value="">Select a field…</option>
+                      {availableFields.map((field) => <option key={field.key} value={field.key}>{field.label || field.key}</option>)}
+                    </select>
+                  </label>
+                  <label className="su-label">
+                    Taxonomy slug <span className="su-text-muted">(optional)</span>
+                    <input
+                      className="su-input"
+                      value={filter.taxonomy_slug}
+                      placeholder="categories"
+                      onChange={(event) => {
+                        setInteractiveFilters((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, taxonomy_slug: event.target.value } : item));
+                        setDirty(true);
+                      }}
+                    />
+                  </label>
+                  <label className="su-label">
+                    Control
+                    <select
+                      className="su-select"
+                      value={filter.control}
+                      onChange={(event) => {
+                        const control = event.target.value;
+                        setInteractiveFilters((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, control, multiple: control === 'checkboxes' ? true : item.multiple } : item));
+                        setDirty(true);
+                      }}
+                    >
+                      <option value="dropdown">Dropdown</option>
+                      <option value="checkboxes">Checkboxes</option>
+                      <option value="radio">Radio buttons</option>
+                    </select>
+                  </label>
+                  {filter.control === 'dropdown' && (
+                    <label className="su-chip su-items-center su-gap-xs">
+                      <input
+                        type="checkbox"
+                        checked={filter.multiple === true}
+                        onChange={(event) => {
+                          setInteractiveFilters((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, multiple: event.target.checked } : item));
+                          setDirty(true);
+                        }}
+                      />
+                      Allow multiple selections
+                    </label>
+                  )}
+                  <button
+                    type="button"
+                    className="su-btn su-btn-sm su-btn-danger"
+                    onClick={() => { setInteractiveFilters((current) => current.filter((_, itemIndex) => itemIndex !== index)); setDirty(true); }}
+                  >
+                    Remove filter
+                  </button>
+                </div>
+              ))}
             </div>
           </div>
 

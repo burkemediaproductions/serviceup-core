@@ -2,6 +2,8 @@ import express from 'express';
 import dotenv from 'dotenv';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import helmet from 'helmet';
+import { rateLimit } from 'express-rate-limit';
 import { pool } from './dbPool.js';
 import { supabaseAdmin } from './lib/supabaseAdmin.js';
 import { scheduleSiteRebuild } from './lib/sitePublisher.js';
@@ -47,7 +49,19 @@ import {
 
 dotenv.config();
 
+const JWT_SECRET = String(process.env.JWT_SECRET || '').trim();
+const insecureJwtSecrets = new Set(['changeme', 'change-me', 'replace-me', 'secret']);
+if (!JWT_SECRET || JWT_SECRET.length < 32 || insecureJwtSecrets.has(JWT_SECRET.toLowerCase())) {
+  throw new Error('JWT_SECRET must be configured with at least 32 unpredictable characters.');
+}
+
 const app = express();
+
+app.use(helmet({
+  // ServiceUp serves JSON while dashboards and public sites live on their own
+  // origins. Keep browser protections without blocking cross-origin assets.
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+}));
 
 /* ----------------------- CORS (credentialed) ----------------------- */
 const ALLOW = (process.env.ALLOWED_ORIGINS || '')
@@ -168,8 +182,6 @@ app.locals.pool = pool;
 pool.on('error', (err) => {
   console.error('[pg.pool error]', err);
 });
-
-const JWT_SECRET = process.env.JWT_SECRET || 'changeme';
 
 // ---------------------------------------------------------------------------
 // Title template helpers (server-side)
@@ -495,7 +507,16 @@ async function syncSupabaseStorageIdentity(db, user, password) {
 
 
 /* ----------------------- Auth -------------------------------------- */
-app.post('/api/auth/login', async (req, res) => {
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  message: { error: 'Too many login attempts. Please wait 15 minutes and try again.' },
+});
+
+app.post('/api/auth/login', loginLimiter, async (req, res) => {
   const { email, password } = req.body || {};
   if (!email || !password) {
     return res.status(400).json({ error: 'Email and password required' });
@@ -709,7 +730,7 @@ app.get('/api/content/:slug', optionalAuth, async (req, res) => {
 
   try {
     const { rows: typeRows } = await req.db.query(
-      'SELECT id FROM content_types WHERE slug = $1 LIMIT 1',
+      'SELECT id, public_read_enabled FROM content_types WHERE slug = $1 LIMIT 1',
       [slug]
     );
 
@@ -718,6 +739,9 @@ app.get('/api/content/:slug', optionalAuth, async (req, res) => {
     }
 
     const typeId = typeRows[0].id;
+    if (!req.user && typeRows[0].public_read_enabled !== true) {
+      return res.status(404).json({ error: 'Content type not found' });
+    }
     const { rows: entries } = await req.db.query(
       `SELECT * FROM entries
         WHERE content_type_id = $1

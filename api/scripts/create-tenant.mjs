@@ -64,6 +64,7 @@ try {
       ($1, 'pixels.manage', 'Manage Pixels', 'Upload and manage media assets'),
       ($1, 'profile.manage', 'Manage Profile', 'Update organization and contact information'),
       ($1, 'activities.manage', 'Manage Activity', 'Create notes, tasks and follow-ups')
+      ,($1, 'settings.manage', 'Manage settings', 'Change tenant-wide ServiceUp settings')
      on conflict (tenant_id, slug) do nothing`,
     [tenant.id],
   );

@@ -141,6 +141,7 @@ create table if not exists public.content_types (
   description text,
   icon text,
   is_system boolean not null default false,
+  public_read_enabled boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint content_types_slug_unique unique (slug)

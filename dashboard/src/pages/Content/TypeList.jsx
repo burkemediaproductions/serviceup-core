@@ -217,6 +217,9 @@ export default function TypeList() {
   const [activeViewLabel, setActiveViewLabel] = useState('');
 
   const [columns, setColumns] = useState([]);
+  const [searchText, setSearchText] = useState('');
+  const [interactiveFilterValues, setInteractiveFilterValues] = useState({});
+  const [taxonomyFilterOptions, setTaxonomyFilterOptions] = useState({});
 
   // ---------------------------------------------------------------------------
   // Load entries, content-type metadata, and list views
@@ -455,6 +458,72 @@ export default function TypeList() {
     contentType?.label ||
     'Entries',
   );
+  const searchConfig = activeView?.config?.search || {};
+  const interactiveFilters = Array.isArray(activeView?.config?.interactive_filters)
+    ? activeView.config.interactive_filters.filter((filter) => filter?.field)
+    : [];
+
+  const valueAt = (row, field) => {
+    const path = String(field || '').split('.').filter(Boolean);
+    const from = (source) => path.reduce((current, key) => current?.[key], source);
+    return from(row?.data || {}) ?? from(row);
+  };
+
+  const scalarValues = (value) => {
+    if (value == null || value === '') return [];
+    if (Array.isArray(value)) return value.flatMap(scalarValues);
+    if (typeof value === 'object') {
+      if (value.slug || value.id || value.value) return [value.slug || value.id || value.value];
+      return Object.values(value).flatMap(scalarValues);
+    }
+    return [value];
+  };
+
+  useEffect(() => {
+    setSearchText('');
+    setInteractiveFilterValues({});
+  }, [activeViewSlug, typeSlug]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const needed = [...new Set(interactiveFilters.map((filter) => String(filter.taxonomy_slug || '').trim()).filter(Boolean))];
+    if (!needed.length) {
+      setTaxonomyFilterOptions({});
+      return undefined;
+    }
+    (async () => {
+      try {
+        const response = await api.get('/api/taxonomies');
+        const taxonomies = response?.taxonomies || response?.data?.taxonomies || [];
+        const next = {};
+        await Promise.all(needed.map(async (slug) => {
+          const taxonomy = taxonomies.find((item) => item.slug === slug);
+          if (!taxonomy) return;
+          const termsResponse = await api.get(`/api/taxonomies/${encodeURIComponent(taxonomy.id)}/terms`);
+          next[slug] = (termsResponse?.terms || termsResponse?.data?.terms || []).map((term) => ({
+            value: term.slug || term.id,
+            label: term.name || term.slug || term.id,
+          }));
+        }));
+        if (!cancelled) setTaxonomyFilterOptions(next);
+      } catch (taxonomyError) {
+        console.warn('[TypeList] Could not load taxonomy filter options', taxonomyError);
+        if (!cancelled) setTaxonomyFilterOptions({});
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [activeViewSlug]);
+
+  const optionsForFilter = (filter) => {
+    const taxonomyOptions = taxonomyFilterOptions[filter.taxonomy_slug];
+    if (Array.isArray(taxonomyOptions) && taxonomyOptions.length) return taxonomyOptions;
+    const values = new Map();
+    rows.forEach((row) => scalarValues(valueAt(row, filter.field)).forEach((value) => {
+      const key = String(value);
+      if (!values.has(key)) values.set(key, { value: key, label: key });
+    }));
+    return [...values.values()].sort((a, b) => a.label.localeCompare(b.label));
+  };
 
   const columnStyle = (key) => {
     const width = Number(columnConfig[key]?.width || 0);
@@ -467,7 +536,7 @@ export default function TypeList() {
   const displayRows = useMemo(() => {
     const specs = Array.isArray(activeView?.config?.filters)
       ? activeView.config.filters : [];
-    const eligible = rows.filter((row) => specs.every((filter) => {
+    let eligible = rows.filter((row) => specs.every((filter) => {
       if (!filter || typeof filter.field !== 'string') return true;
       const field = filter.field.trim();
       if (!/^[a-zA-Z][\w]*(?:\.[a-zA-Z][\w]*)*$/.test(field)) return false;
@@ -486,8 +555,26 @@ export default function TypeList() {
         return expected.some((v) => norm(actual) === norm(v));
       return false;
     }));
+
+    eligible = eligible.filter((row) => interactiveFilters.every((filter) => {
+      const selected = Array.isArray(interactiveFilterValues[filter.id])
+        ? interactiveFilterValues[filter.id]
+        : [];
+      if (!selected.length) return true;
+      const actual = scalarValues(valueAt(row, filter.field)).map((value) => String(value).toLocaleLowerCase());
+      return selected.some((value) => actual.includes(String(value).toLocaleLowerCase()));
+    }));
+
+    const query = String(searchText || '').trim().toLocaleLowerCase();
+    if (searchConfig.enabled === true && query) {
+      const fields = Array.isArray(searchConfig.fields) && searchConfig.fields.length
+        ? searchConfig.fields : displayColumns;
+      eligible = eligible.filter((row) => fields.some((field) =>
+        scalarValues(valueAt(row, field)).some((value) => String(value).toLocaleLowerCase().includes(query))
+      ));
+    }
     return sortRows(eligible, activeView?.config?.sort);
-  }, [rows, activeView]);
+  }, [rows, activeView, interactiveFilterValues, searchText, displayColumns]);
 
   useEffect(() => {
     let cancelled = false;
@@ -824,6 +911,80 @@ export default function TypeList() {
         <div className="su-card-body">
           {error && <div className="su-alert su-alert-danger su-mb-md">{error}</div>}
 
+          {(searchConfig.enabled === true || interactiveFilters.length > 0) && (
+            <div className="su-card su-mb-md">
+              <div className="su-card-body su-grid su-gap-sm">
+                {searchConfig.enabled === true && (
+                  <label className="su-label">
+                    Search
+                    <input
+                      type="search"
+                      className="su-input"
+                      value={searchText}
+                      placeholder={searchConfig.placeholder || 'Search entries…'}
+                      onChange={(event) => setSearchText(event.target.value)}
+                    />
+                  </label>
+                )}
+                {interactiveFilters.map((filter) => {
+                  const options = optionsForFilter(filter);
+                  const selected = interactiveFilterValues[filter.id] || [];
+                  const setSelected = (values) => setInteractiveFilterValues((current) => ({ ...current, [filter.id]: values }));
+                  return (
+                    <fieldset key={filter.id} className="su-field" style={{ border: 0, padding: 0, margin: 0 }}>
+                      <legend className="su-label">{filter.label || 'Filter'}</legend>
+                      {filter.control === 'checkboxes' ? (
+                        <div className="su-flex su-flex-wrap su-gap-sm">
+                          {options.map((option) => (
+                            <label key={option.value} className="su-chip su-items-center su-gap-xs">
+                              <input
+                                type="checkbox"
+                                checked={selected.includes(option.value)}
+                                onChange={(event) => setSelected(event.target.checked
+                                  ? [...selected, option.value]
+                                  : selected.filter((value) => value !== option.value))}
+                              />
+                              {option.label}
+                            </label>
+                          ))}
+                        </div>
+                      ) : filter.control === 'radio' ? (
+                        <div className="su-flex su-flex-wrap su-gap-sm">
+                          <label className="su-chip su-items-center su-gap-xs">
+                            <input type="radio" name={`filter-${filter.id}`} checked={!selected.length} onChange={() => setSelected([])} /> All
+                          </label>
+                          {options.map((option) => (
+                            <label key={option.value} className="su-chip su-items-center su-gap-xs">
+                              <input type="radio" name={`filter-${filter.id}`} checked={selected[0] === option.value} onChange={() => setSelected([option.value])} />
+                              {option.label}
+                            </label>
+                          ))}
+                        </div>
+                      ) : (
+                        <select
+                          className="su-select"
+                          multiple={filter.multiple === true}
+                          value={filter.multiple === true ? selected : (selected[0] || '')}
+                          onChange={(event) => setSelected(filter.multiple === true
+                            ? Array.from(event.target.selectedOptions).map((option) => option.value)
+                            : (event.target.value ? [event.target.value] : []))}
+                        >
+                          {filter.multiple !== true && <option value="">All</option>}
+                          {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                        </select>
+                      )}
+                    </fieldset>
+                  );
+                })}
+                {(searchText || Object.values(interactiveFilterValues).some((values) => values?.length)) && (
+                  <button type="button" className="su-btn su-btn-sm su-btn-ghost" onClick={() => { setSearchText(''); setInteractiveFilterValues({}); }}>
+                    Reset search and filters
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {!loading && !rows.length && !error && (
             <p className="su-text-muted">
               No entries yet. Click “New entry” to create the first one.
@@ -871,6 +1032,9 @@ export default function TypeList() {
                 </tbody>
               </table>
             </div>
+          )}
+          {!!rows.length && !displayRows.length && (
+            <p className="su-text-muted">No entries match the current search and filters.</p>
           )}
         </div>
       </div>

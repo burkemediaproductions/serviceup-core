@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import auth from '../middleware/auth.js';
+import { checkPermission } from '../middleware/checkPermission.js';
 
 /**
  * Settings router
@@ -33,7 +34,7 @@ router.get('/', async (req, res) => {
 });
 
 // PUT / → upsert the "global" settings blob
-router.put('/', auth, async (req, res) => {
+router.put('/', auth, checkPermission('settings.manage'), async (req, res) => {
   const incoming = req.body || {};
   try {
     // Use an upsert to either insert or update the row. We also update

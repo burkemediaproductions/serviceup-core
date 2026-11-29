@@ -135,6 +135,7 @@ function normalizeManifest(input = {}) {
       type: type.type,
       description: type.description,
       icon: type.icon,
+      public_read_enabled: type.public_read_enabled === true,
       fields: list(input.content_fields)
         .filter((field) => field.content_type_id === type.id)
         .map((field) => ({
@@ -250,11 +251,12 @@ router.post('/import', guard, async (req, res) => {
     if (selected.includes('content_types')) {
       for (const type of list(manifest.content_types)) {
         const result = await db.query(
-          `insert into content_types (tenant_id,slug,name,type,label_singular,label_plural,description,icon,is_system)
-           values ($1,$2,$3,$4,$5,$6,$7,$8,false)
+          `insert into content_types (tenant_id,slug,name,type,label_singular,label_plural,description,icon,is_system,public_read_enabled)
+           values ($1,$2,$3,$4,$5,$6,$7,$8,false,$9)
            on conflict (tenant_id,slug) do update set name=excluded.name,type=excluded.type,label_singular=excluded.label_singular,
-             label_plural=excluded.label_plural,description=excluded.description,icon=excluded.icon,updated_at=now() returning id`,
-          [req.tenantId, text(type.slug), text(type.plural), text(type.type) || 'content', text(type.singular), text(type.plural), text(type.description), type.icon || null],
+             label_plural=excluded.label_plural,description=excluded.description,icon=excluded.icon,
+             public_read_enabled=excluded.public_read_enabled,updated_at=now() returning id`,
+          [req.tenantId, text(type.slug), text(type.plural), text(type.type) || 'content', text(type.singular), text(type.plural), text(type.description), type.icon || null, type.public_read_enabled === true],
         );
         const id = result.rows[0].id;
         typeIds.set(text(type.slug), id);

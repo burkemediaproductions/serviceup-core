@@ -482,6 +482,7 @@ const EMPTY_TYPE = {
   label_plural: "",
   description: "",
   icon: "",
+  public_read_enabled: false,
 };
 
 function safeJsonParse(text) {
@@ -570,6 +571,7 @@ export default function QuickBuilderPage() {
           label_plural: data.label_plural || "",
           description: data.description || "",
           icon: data.icon || "",
+          public_read_enabled: data.public_read_enabled === true,
         });
 
         setFields(
@@ -658,6 +660,7 @@ export default function QuickBuilderPage() {
       type,
       description,
       icon,
+      public_read_enabled,
       id,
     } = editingType;
 
@@ -695,6 +698,7 @@ export default function QuickBuilderPage() {
           label_plural: trimmedPlural,
           description: description || "",
           icon: icon || "",
+          public_read_enabled: !!public_read_enabled,
         });
       } else {
         saved = await api.put(`/api/content-types/${id}`, {
@@ -704,6 +708,7 @@ export default function QuickBuilderPage() {
           label_plural: trimmedPlural,
           description: description || "",
           icon: icon || "",
+          public_read_enabled: !!public_read_enabled,
         });
       }
 
@@ -719,6 +724,7 @@ export default function QuickBuilderPage() {
         description: saved.description || "",
         icon: saved.icon || "",
         type: saved.type || "content",
+        public_read_enabled: saved.public_read_enabled === true,
       }));
       setSelectedTypeId(saved.id);
       setIsNewType(false);
@@ -2051,6 +2057,20 @@ export default function QuickBuilderPage() {
                   }
                   placeholder="Short description of this content type."
                 />
+              </label>
+
+              <label className="md:col-span-2 su-chip su-items-center su-gap-xs">
+                <input
+                  type="checkbox"
+                  checked={editingType.public_read_enabled === true}
+                  onChange={(e) => handleTypeChange("public_read_enabled", e.target.checked)}
+                />
+                <span>
+                  Allow published entries from this type to be read publicly
+                  <small className="block text-[11px] text-gray-500">
+                    Enable only for public website content such as Pages, Articles, or Stories. Keep CRM and document types private.
+                  </small>
+                </span>
               </label>
             </div>
           </form>

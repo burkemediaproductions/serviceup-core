@@ -254,3 +254,38 @@ test('tenant Import & Export is guarded, tenant-locked, dry-runnable, and backed
   assert.match(dashboard, /Run dry test/);
   assert.match(dashboard, /Download pre-import backup/);
 });
+
+test('public content requires explicit content-type visibility', () => {
+  const app = read('api/index.js');
+  const migration = read('db/011_security_hardening.sql');
+  const types = read('api/routes/contentTypes.js');
+  const transfer = read('api/routes/tenantTransfer.js');
+  const builder = read('dashboard/src/pages/ContentTypes/QuickBuilder.jsx');
+  assert.match(app, /public_read_enabled/);
+  assert.match(migration, /add column if not exists public_read_enabled boolean not null default false/);
+  assert.match(types, /public_read_enabled/);
+  assert.match(transfer, /public_read_enabled/);
+  assert.match(builder, /Allow published entries from this type to be read publicly/);
+});
+
+test('authentication and settings routes include baseline hardening', () => {
+  const app = read('api/index.js');
+  const extra = read('api/extra-routes.js');
+  const settings = read('api/routes/settings.js');
+  assert.match(app, /JWT_SECRET must be configured with at least 32 unpredictable characters/);
+  assert.doesNotMatch(app, /JWT_SECRET \|\| 'changeme'/);
+  assert.doesNotMatch(extra, /JWT_SECRET \|\| 'changeme'/);
+  assert.match(app, /loginLimiter/);
+  assert.match(app, /helmet/);
+  assert.match(settings, /checkPermission\('settings\.manage'\)/);
+});
+
+test('list views support optional live search and interactive filters', () => {
+  const runtime = read('dashboard/src/pages/Content/TypeList.jsx');
+  const builder = read('dashboard/src/pages/Settings/ListViews.jsx');
+  assert.match(runtime, /interactive_filters/);
+  assert.match(runtime, /Reset search and filters/);
+  assert.match(builder, /Enable live search for this view/);
+  assert.match(builder, /Taxonomy and field filters/);
+  assert.match(builder, /interactive_filters/);
+});
