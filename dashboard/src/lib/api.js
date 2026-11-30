@@ -2,10 +2,43 @@
 
 export const API_BASE = import.meta.env.VITE_API_BASE || '/api';
 
-async function handle(res) {
+export class ApiError extends Error {
+  constructor(message, { status = 0, body = null, url = '' } = {}) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.body = body;
+    this.url = url;
+  }
+}
+
+let sessionExpiryRedirectStarted = false;
+
+function redirectExpiredSession() {
+  if (sessionExpiryRedirectStarted || typeof window === 'undefined') return;
+  const token = window.localStorage.getItem('serviceup.jwt');
+  if (!token) return;
+
+  sessionExpiryRedirectStarted = true;
+  const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+  window.sessionStorage.setItem('serviceup.returnTo', returnTo);
+  window.sessionStorage.setItem('serviceup.authNotice', 'Your session expired. Please sign in again.');
+  window.localStorage.removeItem('serviceup.jwt');
+  window.localStorage.removeItem('serviceup.user');
+  window.dispatchEvent(new CustomEvent('serviceup:session-expired'));
+
+  const params = new URLSearchParams({ reason: 'session-expired', returnTo });
+  window.location.assign(`/login?${params.toString()}`);
+}
+
+async function handle(res, { url = '', skipSessionRedirect = false } = {}) {
   if (!res.ok) {
-    const msg = await res.text().catch(() => res.statusText);
-    throw new Error(msg || `HTTP ${res.status}`);
+    const text = await res.text().catch(() => '');
+    let body = null;
+    try { body = text ? JSON.parse(text) : null; } catch { body = text || null; }
+    const message = body?.error || body?.message || text || res.statusText || `HTTP ${res.status}`;
+    if (res.status === 401 && !skipSessionRedirect) redirectExpiredSession();
+    throw new ApiError(message, { status: res.status, body, url });
   }
   const ct = res.headers.get('content-type') || '';
   return ct.includes('application/json') ? res.json() : res.text();
@@ -63,7 +96,7 @@ export const api = {
       method: 'GET',
       headers: authHeaders(),
       credentials: 'include',
-    }).then(handle);
+    }).then((res) => handle(res, { url: finalUrl }));
   },
   post: (url, body) => {
     const finalUrl = normalizeSettingsUrl(url);
@@ -72,7 +105,10 @@ export const api = {
       headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body || {}),
       credentials: 'include',
-    }).then(handle);
+    }).then((res) => handle(res, {
+      url: finalUrl,
+      skipSessionRedirect: finalUrl.includes('/auth/login'),
+    }));
   },
   patch: (url, body) => {
     const finalUrl = normalizeSettingsUrl(url);
@@ -81,7 +117,7 @@ export const api = {
       headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body || {}),
       credentials: 'include',
-    }).then(handle);
+    }).then((res) => handle(res, { url: finalUrl }));
   },
   put: (url, body) => {
     const finalUrl = normalizeSettingsUrl(url);
@@ -90,7 +126,7 @@ export const api = {
       headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(body || {}),
       credentials: 'include',
-    }).then(handle);
+    }).then((res) => handle(res, { url: finalUrl }));
   },
   del: (url) => {
     const finalUrl = normalizeSettingsUrl(url);
@@ -98,7 +134,7 @@ export const api = {
       method: 'DELETE',
       headers: authHeaders(),
       credentials: 'include',
-    }).then(handle);
+    }).then((res) => handle(res, { url: finalUrl }));
   },
 };
 

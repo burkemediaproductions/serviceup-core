@@ -42,6 +42,22 @@ test('dashboard login synchronizes live auth context before navigation', () => {
   assert.match(loginPage, /login\(res\.token, res\.user\)/);
   assert.match(app, /const \{ user, token, loadingAuth \} = useAuth\(\)/);
 });
+test('expired dashboard sessions redirect clearly and preserve the requested admin page', () => {
+  const apiClient = read('dashboard/src/lib/api.js');
+  const loginPage = read('dashboard/src/pages/Login.jsx');
+  const authContext = read('dashboard/src/context/AuthContext.jsx');
+  assert.match(apiClient, /serviceup:session-expired/);
+  assert.match(apiClient, /serviceup\.returnTo/);
+  assert.match(loginPage, /Your session expired/);
+  assert.match(loginPage, /requestedReturn\?\.startsWith\('\/admin'\)/);
+  assert.match(authContext, /handleSessionExpired/);
+});
+test('login normalizes email and accepts case-normalized active membership statuses', () => {
+  const app = read('api/index.js');
+  assert.match(app, /normalizedEmail = String\(email \|\| ''\)\.trim\(\)\.toLowerCase\(\)/);
+  assert.match(app, /lower\(tu\.status\) = 'active'/);
+  assert.match(app, /lower\(coalesce\(u\.status, 'active'\)\) = 'active'/);
+});
 test('public Profile explicitly filters private items', () => {
   assert.match(read('api/routes/profile.js'), /item\.is_public !== false/);
 });

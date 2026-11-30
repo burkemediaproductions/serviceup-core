@@ -518,7 +518,8 @@ const loginLimiter = rateLimit({
 
 app.post('/api/auth/login', loginLimiter, async (req, res) => {
   const { email, password } = req.body || {};
-  if (!email || !password) {
+  const normalizedEmail = String(email || '').trim().toLowerCase();
+  if (!normalizedEmail || !password) {
     return res.status(400).json({ error: 'Email and password required' });
   }
   try {
@@ -528,9 +529,10 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
          JOIN tenant_users tu ON tu.user_id = u.id
         WHERE lower(u.email) = lower($1)
           AND tu.tenant_id = $2
-          AND tu.status = 'active'
+          AND lower(tu.status) = 'active'
+          AND lower(coalesce(u.status, 'active')) = 'active'
         LIMIT 1`,
-      [email, req.tenantId],
+      [normalizedEmail, req.tenantId],
     );
     if (!rows.length) return res.status(401).json({ error: 'Invalid credentials' });
 

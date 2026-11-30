@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { api } from '../lib/api';
 // Import your Supabase client
 import { supabase } from '../lib/supabaseClient';
@@ -14,12 +14,17 @@ import { getThemeBackground } from '../lib/branding';
  */
 export default function LoginPage() {
   const navigate = useNavigate();
+  const location = useLocation();
   const { login } = useAuth();
   const { settings, themeMode } = useSettings();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const params = new URLSearchParams(location.search);
+  const sessionNotice = params.get('reason') === 'session-expired'
+    ? 'Your session expired. Please sign in again to continue.'
+    : '';
   const background = getThemeBackground(settings, themeMode, 'login');
   const loginLogo = settings?.loginLogoUrl || settings?.logoUrl;
   const backgroundStyle = {
@@ -66,10 +71,22 @@ export default function LoginPage() {
         localStorage.setItem('serviceup.storageAuthError', sbErr?.message || 'Storage sign-in failed');
       }
       // Redirect to admin dashboard
-      navigate('/admin', { replace: true });
+      const requestedReturn = params.get('returnTo') || sessionStorage.getItem('serviceup.returnTo');
+      const returnTo = requestedReturn?.startsWith('/admin') ? requestedReturn : '/admin';
+      sessionStorage.removeItem('serviceup.returnTo');
+      sessionStorage.removeItem('serviceup.authNotice');
+      navigate(returnTo, { replace: true });
     } catch (err) {
       console.error('Login failed', err);
-      setError('Invalid email or password.');
+      if (err?.status === 429) {
+        setError('Too many unsuccessful sign-in attempts. Please wait 15 minutes and try again.');
+      } else if (err?.status === 404 && /tenant/i.test(err?.message || '')) {
+        setError('This dashboard is not connected to a recognized ServiceUp client. Please contact your administrator.');
+      } else if (err?.status >= 500) {
+        setError('ServiceUp could not complete sign-in right now. Please try again shortly.');
+      } else {
+        setError('The email or password was not recognized for this dashboard.');
+      }
     } finally {
       setLoading(false);
     }
@@ -103,6 +120,12 @@ export default function LoginPage() {
         <p style={{ marginTop: 0, opacity: 0.8, fontSize: 14 }}>
           Sign in to manage your clients, content, dashboard, and more.
         </p>
+
+        {sessionNotice && !error && (
+          <div className="su-alert" style={{ marginBottom: 12, fontSize: 14 }} role="status">
+            {sessionNotice}
+          </div>
+        )}
 
         {error && (
           <div className="su-alert su-error" style={{ marginBottom: 12, fontSize: 14 }}>

@@ -43,6 +43,19 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  // Keep React authentication state synchronized when the API client detects
+  // an expired/invalid token. The tenant key is intentionally preserved so a
+  // shared ServiceUp dashboard can resolve the correct client at login.
+  useEffect(() => {
+    function handleSessionExpired() {
+      setToken(null);
+      setUser(null);
+      setPermissions([]);
+    }
+    window.addEventListener('serviceup:session-expired', handleSessionExpired);
+    return () => window.removeEventListener('serviceup:session-expired', handleSessionExpired);
+  }, []);
+
   // Refresh the session user from the database so profile names and dashboard
   // greeting tokens never depend on stale login/localStorage data.
   useEffect(() => {

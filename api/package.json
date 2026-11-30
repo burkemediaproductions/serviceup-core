@@ -8,6 +8,7 @@
     "seed": "node seed.js",
     "check": "node scripts/check-source.mjs && node scripts/tenant-audit.mjs",
     "doctor": "node scripts/doctor.mjs",
+    "user:access": "node scripts/user-access.mjs",
     "tenant:create": "node scripts/create-tenant.mjs",
     "migrate": "node scripts/migrate.mjs",
     "test": "node --test"
