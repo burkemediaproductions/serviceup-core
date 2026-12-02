@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, useCallback } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../../lib/api";
 import FieldInput, { PanelsPreview } from "../../components/FieldInput";
+import EntryComments from "./EntryComments";
 import LoadingPanel from "../../components/LoadingPanel";
 import RichTextContent, { isRichTextDocument } from "../../components/RichTextContent";
 import { useSettings } from "../../context/SettingsContext";
@@ -681,8 +682,10 @@ export default function Editor() {
       hideTitle: !!c.hideTitle,
       hideSlug: !!c.hideSlug,
       hideStatus: !!c.hideStatus,
-      hidePreview: !!c.hidePreview,
-      layout: ["stacked", "toggle"].includes(c.layout) ? c.layout : "split",
+      formMode: c.formMode === true,
+      commentsEnabled: c.commentsEnabled === true,
+      hidePreview: c.formMode === true || !!c.hidePreview,
+      layout: c.formMode === true ? "stacked" : ["stacked", "toggle"].includes(c.layout) ? c.layout : "split",
       richTextLarge: !!c.richTextLarge,
       defaultStatus: ["draft", "published", "archived"].includes(String(c.defaultStatus || "").toLowerCase())
         ? String(c.defaultStatus).toLowerCase()
@@ -1285,7 +1288,7 @@ export default function Editor() {
       {/* LEFT: Editor card */}
       {!(coreCfg.layout === "toggle" && previewOpen) && <div className="su-card">
         <div className="su-entry-heading">
-          <h2 style={{ margin: 0 }}>{isNew ? `New ${typeSlug} entry` : `Edit ${typeSlug}`}</h2>
+          <h2 style={{ margin: 0 }}>{coreCfg.formMode && editorViews.find((view) => view.slug === activeViewSlug)?.label || (isNew ? `New ${typeSlug} entry` : `Edit ${typeSlug}`)}</h2>
         </div>
 
         {settings?.showEntryViewSwitcher !== false && editorViews.length > 1 && (
@@ -1502,7 +1505,7 @@ export default function Editor() {
           {/* Actions */}
           <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
             <button className="su-btn primary" type="submit" disabled={saving}>
-              {saving ? "Saving…" : isNew ? "Create entry" : "Save entry"}
+              {saving ? "Saving…" : coreCfg.formMode ? "Submit" : isNew ? "Create entry" : "Save entry"}
             </button>
             <button className="su-btn" type="button" onClick={() => navigate(-1)} disabled={saving}>
               Back
@@ -1576,7 +1579,10 @@ export default function Editor() {
 
         </div>
       )}
-      {!hideJson && (
+      {!isNew && roleUpper === "ADMIN" && coreCfg.commentsEnabled && (
+        <EntryComments key={`${typeSlug}/${entryId}`} typeSlug={typeSlug} entryId={entryId} />
+      )}
+      {!hideJson && !coreCfg.formMode && (
         <div className="su-card su-entry-json">
           <h2 style={{ marginTop: 0, marginBottom: 8, fontSize: 16 }}>Entry JSON</h2>
           <pre className="su-code-block">{JSON.stringify(previewData, null, 2)}</pre>

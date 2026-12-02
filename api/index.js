@@ -22,6 +22,7 @@ import settingsRouter from './routes/settings.js';
 import dashboardRouter from './routes/dashboard.js';
 import contentTypesRouter from './routes/contentTypes.js';
 import entryViewsRouter from './routes/entryViews.js';
+import entryCommentsRouter from './routes/entryComments.js';
 import menusRouter from './routes/menus.js';
 import listViewsRouter from './routes/listViews.js';
 import relatedRecordsRouter from './routes/relatedRecords.js';
@@ -1075,6 +1076,7 @@ app.use('/api/tenant-transfer', authMiddleware, tenantTransferRouter);
 // role must be able to read its own views. Their PUT/DELETE routes still use
 // manage_content_types inside the routers.
 app.use('/api', authMiddleware, entryViewsRouter);
+app.use('/api', entryCommentsRouter);
 app.use('/api', authMiddleware, listViewsRouter);
 app.use('/api', authMiddleware, relatedRecordsRouter);
 app.use('/api/menus', authMiddleware, menusRouter);

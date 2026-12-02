@@ -1258,6 +1258,16 @@ if (newly) loadViewForEdit(newly);
                       />
                       Hide Preview panel
                     </label>
+                    <label>
+                      <input type="checkbox" checked={core.formMode === true}
+                        onChange={(event) => setCore((prev) => ({ ...prev, formMode: event.target.checked }))} />
+                      Use this view as an entry form
+                    </label>
+                    <label>
+                      <input type="checkbox" checked={core.commentsEnabled === true}
+                        onChange={(event) => setCore((prev) => ({ ...prev, commentsEnabled: event.target.checked }))} />
+                      Show internal comments to administrators
+                    </label>
 
                     <div>
                       <label className="su-form-label">Default status for new entries</label>
