@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { checkPermission } from '../middleware/checkPermission.js';
 import { scheduleSiteRebuild } from '../lib/sitePublisher.js';
+import { resolveDashboardNavigation, mergeDashboardSettings, exportDashboardNavigation, summarizeDashboardNavigation } from '../lib/tenantNavigation.js';
 
 const router = Router();
 const guard = checkPermission('roles.manage');
@@ -29,6 +30,7 @@ function resolveEntryReferences(value, ids) {
 }
 
 function summarize(manifest = {}) {
+  manifest = manifest || {};
   return {
     content_types: list(manifest.content_types).length,
     fields: list(manifest.content_types).reduce((sum, type) => sum + list(type.fields).length, 0),
@@ -40,7 +42,7 @@ function summarize(manifest = {}) {
     media_inventory: list(manifest.media).length,
     entry_views: list(manifest.entry_views).length,
     list_views: list(manifest.list_views).length,
-    dashboard_navigation: list(manifest.dashboard?.navigation).length,
+    ...summarizeDashboardNavigation(manifest.dashboard),
     dashboard_widgets: list(manifest.dashboard?.widgets).length,
   };
 }
@@ -77,6 +79,8 @@ function validate(manifest, tenant) {
       warnings.push(`Entry “${entry?.title || entry?.slug || index + 1}” references a type not included in the package.`);
     }
   });
+  try { resolveDashboardNavigation(manifest.dashboard); }
+  catch (error) { errors.push(error.message); }
   if (list(manifest.media).length) warnings.push(`${manifest.media.length} media records are inventory-only; files are not uploaded by this import.`);
   return { errors, warnings };
 }
@@ -185,11 +189,7 @@ function normalizeManifest(input = {}) {
     })),
     dashboard: {
       settings: input.settings || {},
-      navigation: list(input.settings?.navSidebar).map((item) => ({
-        label: item.label,
-        url: item.to || item.url,
-        roles: item.roles || [],
-      })),
+      ...exportDashboardNavigation(input.settings || {}),
       widgets: list(dashboardLayout?.layout),
     },
   };
@@ -362,7 +362,6 @@ router.post('/import', guard, async (req, res) => {
     }
     if (selected.includes('dashboard')) {
       const current = (await db.query("select value from app_settings where key='global' limit 1")).rows[0]?.value || {};
-      const navigation = list(manifest.dashboard?.navigation).map((item) => ({ label: item.label, to: item.url, roles: roleList(item.roles) }));
       const widgets = list(manifest.dashboard?.widgets).map((widget, index) => {
         const type = text(widget.type) || 'html-block';
         const config = widget.config || (type === 'html-block'
@@ -372,7 +371,7 @@ router.post('/import', guard, async (req, res) => {
             : {});
         return { id: widget.id || `imported-${type}-${index + 1}`, type, title: widget.title || type, config, roles: roleList(widget.roles).length ? roleList(widget.roles) : ['ADMIN', 'EDITOR', 'VIEWER'] };
       });
-      const merged = { ...current, ...(manifest.dashboard?.settings || {}), navSidebar: navigation.length ? navigation : current.navSidebar };
+      const merged = mergeDashboardSettings(current, manifest.dashboard);
       await db.query(`insert into app_settings (tenant_id,key,value) values ($1,'global',$2::jsonb) on conflict (tenant_id,key) do update set value=excluded.value,updated_at=now()`, [req.tenantId, JSON.stringify(merged)]);
       if (widgets.length) {
         for (const role of ['ADMIN', 'EDITOR', 'VIEWER']) {
