@@ -1,13 +1,8 @@
 import React, { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { useSettings } from '../context/SettingsContext';
-
-// Utility to determine if a navigation item should be shown for the current role.
-const canSee = (itemRoles, role) => {
-  if (!Array.isArray(itemRoles) || itemRoles.length === 0) return true;
-  if (!role) return false;
-  return itemRoles.includes(role);
-};
+import {useAuth} from '../context/AuthContext';
+import {visibleNav} from '../lib/navigationAccess';
 
 /**
  * Topbar renders the top navigation bar.  It accepts callbacks to toggle
@@ -17,6 +12,7 @@ const canSee = (itemRoles, role) => {
  */
 export default function Topbar({ onToggleSidebar, isSidebarOpen, role = 'VIEWER' }) {
   const { settings, themeMode, cycleThemeMode, enabledThemeModes } = useSettings();
+  const {user,permissions}=useAuth();
   const [openIndex, setOpenIndex] = useState(null);
 
   const items = Array.isArray(settings?.navTopbarButtons)
@@ -52,7 +48,7 @@ export default function Topbar({ onToggleSidebar, isSidebarOpen, role = 'VIEWER'
       </div>
       <nav className="su-topbar-nav" aria-label="Top navigation">
         {items
-          .filter((item) => canSee(item.roles, role))
+          .filter((item) => visibleNav(item,user,permissions))
           .map((item, i) => {
             const hasChildren = Array.isArray(item.children) && item.children.length > 0;
             if (!hasChildren) {
@@ -72,7 +68,7 @@ export default function Topbar({ onToggleSidebar, isSidebarOpen, role = 'VIEWER'
             }
             const isOpen = openIndex === i;
             const visibleChildren = item.children.filter((child) =>
-              canSee(child.roles, role)
+              visibleNav(child,user,permissions)
             );
             if (visibleChildren.length === 0) {
               if (!item.to) return null;

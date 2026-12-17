@@ -1,3 +1,4 @@
+import {requireContent} from '../lib/contentAccess.js';
 // api/routes/entryViews.js
 //
 // Routes for managing entry editor views for a given content type.
@@ -105,23 +106,27 @@ router.get(
   async (req, res) => {
     try {
       const { id: idOrSlug } = req.params;
-      const roleParam = req.query.role;
+      const roleParam = req.user?.role === "ADMIN" ? req.query.role : undefined;
       const allParam = req.query.all;
 
       const requestRole = roleParam
         ? String(roleParam).toUpperCase()
         : String(req.user?.role || 'VIEWER').toUpperCase();
 
-      const includeAll = String(allParam).toLowerCase() === 'true';
+      const includeAll = req.user?.role === 'ADMIN' && String(allParam).toLowerCase() === 'true';
 
       const contentTypeId = await resolveContentTypeId(req.db, idOrSlug);
       if (!contentTypeId) {
         return res.status(404).json({ error: 'Content type not found' });
       }
 
+      const type = (await req.db.query('select slug from content_types where id=$1',[contentTypeId])).rows[0];
+      if(!type) return res.status(404).json({error:'Content type not found'});
+      if(!await requireContent(req,res,'read',type.slug)) return;
+
       const views = await getEditorViewsForType(req.db, contentTypeId);
 
-      if (includeAll || !roleParam) {
+      if (includeAll || (req.user?.role === "ADMIN" && !roleParam)) {
         return res.json(views);
       }
 

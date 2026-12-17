@@ -1,3 +1,4 @@
+import {isPlatformAdmin} from '../middleware/platformAdmin.js';
 // api/routes/users.js
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
@@ -58,7 +59,7 @@ router.get('/me', async (req, res) => {
       [req.user.id, req.tenantId],
     );
     if (!rows.length) return res.status(404).json({ error: 'Profile not found' });
-    return res.json(rows[0]);
+    return res.json({...rows[0], is_platform_admin:isPlatformAdmin(req.user)});
   } catch (error) {
     console.error('[GET /api/users/me]', error);
     return res.status(500).json({ error: 'Failed to load profile' });

@@ -1,3 +1,4 @@
+import useHasPermission from '../../hooks/useHasPermission';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../../lib/api';
@@ -445,7 +446,9 @@ export default function TypeList() {
   const tableDisplay = activeView?.config?.table || {};
   const horizontalScroll = tableDisplay.horizontal_scroll === true;
   const tableMinWidth = Math.max(600, Number(tableDisplay.min_width || 1200));
-  const canDeleteEntries = roleUpper === 'ADMIN' || roleUpper === 'EDITOR';
+  const canDeleteEntries = useHasPermission('entries.delete:'+typeSlug);
+  const canCreateEntries = useHasPermission('entries.create:'+typeSlug);
+  const canPublishEntries = useHasPermission('entries.publish:'+typeSlug);
   const showDebug = !hideJson && searchParams.get('debug') === '1';
   const columnConfig = useMemo(() => Object.fromEntries(
     (activeView?.config?.columns || []).map((column) => [column.key, column]),
@@ -868,13 +871,13 @@ export default function TypeList() {
         </div>
 
         <div className="su-flex su-gap-sm">
-          <button
+          {canCreateEntries && <button
             type="button"
             className="su-btn primary"
             onClick={handleClickNew}
           >
             + New entry
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -1019,7 +1022,7 @@ export default function TypeList() {
                             <button
                               type="button"
                               className="su-btn danger su-btn-xs"
-                              disabled={deletingId === String(id)}
+                              disabled={deletingId === String(id) || (row.status !== "draft" && !canPublishEntries)}
                               onClick={(event) => handleDeleteRow(event, row)}
                             >
                               {deletingId === String(id) ? 'Deleting…' : 'Delete'}

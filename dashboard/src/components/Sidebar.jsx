@@ -1,21 +1,15 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { useSettings } from "../context/SettingsContext";
-import useHasPermission from "../hooks/useHasPermission";
-
-// Utility to check if the current role can see an item. If the item has
-// no roles specified (or roles is an empty array), it's visible to all.
-const canSee = (itemRoles, role) => {
-  if (!Array.isArray(itemRoles) || itemRoles.length === 0) return true;
-  if (!role) return false;
-  return itemRoles.includes(role);
-};
+import {useAuth} from "../context/AuthContext";
+import {visibleNav} from "../lib/navigationAccess";
 
 // Stateless link component for sidebar links.
 // Applies a primary class when the NavLink matches the current location.
 const SidebarLink = ({ to, label, target }) => (
   <NavLink
     to={to}
+    end={to === "/admin"}
     target={target || "_self"}
     className={({ isActive }) =>
       "su-btn su-nav-link" + (isActive ? " primary" : "")
@@ -37,15 +31,8 @@ export default function Sidebar({ onClose, role = "VIEWER", onLogout }) {
   const { settings } = useSettings();
   const location = useLocation();
   const sidebarLogo = settings?.sidebarLogoUrl || settings?.logoUrl;
-  const canManageMenus = useHasPermission("menus.manage");
-
-  const canSeeItem = (item) => {
-    if (!canSee(item?.roles, role)) return false;
-    if (item?.permission === "menus.manage" || item?.to === "/admin/menus") {
-      return canManageMenus;
-    }
-    return true;
-  };
+  const { user, permissions } = useAuth();
+  const canSeeItem = item => visibleNav(item,user,permissions);
 
   // Default nav when settings.navSidebar isn't provided.
   const defaultNav = useMemo(
@@ -111,14 +98,14 @@ export default function Sidebar({ onClose, role = "VIEWER", onLogout }) {
         if (!child?.to) return false;
         // Also respect roles when deciding to auto-open
         if (!canSeeItem(child)) return false;
-        return path === child.to || path.startsWith(child.to + "/") || path.startsWith(child.to);
+        return path === child.to || path.startsWith(child.to + "/");
       });
 
       if (anyChildMatches) nextOpen[index] = true;
     });
 
     setOpenParents((prev) => ({ ...prev, ...nextOpen }));
-  }, [location.pathname, items, role, canManageMenus]);
+  }, [location.pathname, items, role, user, permissions]);
 
   const toggleParent = (index) => {
     setOpenParents((prev) => ({

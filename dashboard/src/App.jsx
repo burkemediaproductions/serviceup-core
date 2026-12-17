@@ -52,6 +52,10 @@ function RequireAuth({ children }) {
   return children;
 }
 
+function RequirePlatform({children}) {
+  const {user}=useAuth();
+  return user?.is_platform_admin===true ? children : <div className="su-card">Platform administrator access required.</div>;
+}
 function App() {
   return (
     <AuthProvider>
@@ -79,9 +83,9 @@ function App() {
             path="/admin/settings"
             element={
               <RequireAuth>
-                <AdminLayout>
+                <RequirePermission slug="settings.manage"><AdminLayout>
                   <SettingsPage />
-                </AdminLayout>
+                </AdminLayout></RequirePermission>
               </RequireAuth>
             }
           />
@@ -103,9 +107,9 @@ function App() {
             path="/admin/headers"
             element={
               <RequireAuth>
-                <AdminLayout>
+                <RequirePermission slug="settings.manage"><AdminLayout>
                   <HeadersPage />
-                </AdminLayout>
+                </AdminLayout></RequirePermission>
               </RequireAuth>
             }
           />
@@ -114,9 +118,9 @@ function App() {
             path="/admin/footers"
             element={
               <RequireAuth>
-                <AdminLayout>
+                <RequirePermission slug="settings.manage"><AdminLayout>
                   <FootersPage />
-                </AdminLayout>
+                </AdminLayout></RequirePermission>
               </RequireAuth>
             }
           />
@@ -139,9 +143,9 @@ function App() {
             path="/admin/taxonomies"
             element={
               <RequireAuth>
-                <AdminLayout>
+                <RequirePermission slug="manage_content_types"><AdminLayout>
                   <TaxonomiesPage />
-                </AdminLayout>
+                </AdminLayout></RequirePermission>
               </RequireAuth>
             }
           />
@@ -370,9 +374,9 @@ function App() {
             path="/admin/gizmos"
             element={
               <RequireAuth>
-                <AdminLayout>
+                <RequirePermission slug="integrations.manage"><AdminLayout>
                   <GizmosList />
-                </AdminLayout>
+                </AdminLayout></RequirePermission>
               </RequireAuth>
             }
           />
@@ -380,9 +384,9 @@ function App() {
             path="/admin/gizmos/new"
             element={
               <RequireAuth>
-                <AdminLayout>
+                <RequirePermission slug="integrations.manage"><AdminLayout>
                   <GizmoForm />
-                </AdminLayout>
+                </AdminLayout></RequirePermission>
               </RequireAuth>
             }
           />
@@ -390,9 +394,9 @@ function App() {
             path="/admin/gizmos/:id"
             element={
               <RequireAuth>
-                <AdminLayout>
+                <RequirePermission slug="integrations.manage"><AdminLayout>
                   <GizmoForm />
-                </AdminLayout>
+                </AdminLayout></RequirePermission>
               </RequireAuth>
             }
           />
@@ -402,9 +406,9 @@ function App() {
             path="/admin/gadgets"
             element={
               <RequireAuth>
-                <AdminLayout>
+                <RequirePermission slug="integrations.manage"><AdminLayout>
                   <GadgetsList />
-                </AdminLayout>
+                </AdminLayout></RequirePermission>
               </RequireAuth>
             }
           />
@@ -412,9 +416,9 @@ function App() {
             path="/admin/gadgets/new"
             element={
               <RequireAuth>
-                <AdminLayout>
+                <RequirePermission slug="integrations.manage"><AdminLayout>
                   <GadgetForm />
-                </AdminLayout>
+                </AdminLayout></RequirePermission>
               </RequireAuth>
             }
           />
@@ -422,9 +426,9 @@ function App() {
             path="/admin/gadgets/:id"
             element={
               <RequireAuth>
-                <AdminLayout>
+                <RequirePermission slug="integrations.manage"><AdminLayout>
                   <GadgetForm />
-                </AdminLayout>
+                </AdminLayout></RequirePermission>
               </RequireAuth>
             }
           />
@@ -432,9 +436,9 @@ function App() {
             path="/admin/gizmo-packs"
             element={
               <RequireAuth>
-                <AdminLayout>
+                <RequirePermission slug="integrations.manage"><AdminLayout>
                   <GizmoPacksPage />
-                </AdminLayout>
+                </AdminLayout></RequirePermission>
               </RequireAuth>
             }
           />
@@ -444,7 +448,7 @@ function App() {
             element={
               <RequireAuth>
                 <AdminLayout>
-                  <PlatformClients />
+                  <RequirePlatform><PlatformClients /></RequirePlatform>
                 </AdminLayout>
               </RequireAuth>
             }

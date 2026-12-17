@@ -1,3 +1,4 @@
+import {checkPermission} from '../middleware/checkPermission.js';
 // api/routes/gizmoPacks.js
 import express from 'express';
 import fs from 'fs/promises';
@@ -5,6 +6,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const router = express.Router();
+router.use(checkPermission("integrations.manage"));
 
 // Resolve /api directory → /api/gizmo-packs folder
 const __filename = fileURLToPath(import.meta.url);

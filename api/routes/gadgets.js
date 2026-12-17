@@ -1,3 +1,4 @@
+import {checkPermission} from '../middleware/checkPermission.js';
 import express from 'express';
 
 /**
@@ -10,6 +11,7 @@ import express from 'express';
  * in the main API (e.g. app.use('/api', authMiddleware, gadgetsRouter)).
  */
 const router = express.Router();
+router.use("/gadgets",checkPermission("integrations.manage"));
 
 // Helper to list gadgets with optional filters
 router.get('/gadgets', async (req, res) => {

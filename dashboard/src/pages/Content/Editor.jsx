@@ -1,3 +1,4 @@
+import useHasPermission from '../../hooks/useHasPermission';
 import { useEffect, useMemo, useState, useCallback } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../../lib/api";
@@ -634,6 +635,13 @@ export default function Editor() {
   const roleUpper = String(user?.role || "VIEWER").toUpperCase();
 
   const isNew = !entryId || entryId === "new";
+  const canRead = useHasPermission('entries.read:'+typeSlug);
+  const canCreate = useHasPermission('entries.create:'+typeSlug);
+  const canUpdate = useHasPermission('entries.update:'+typeSlug);
+  const canPublish = useHasPermission('entries.publish:'+typeSlug);
+  const canDelete = useHasPermission('entries.delete:'+typeSlug);
+  const [originalStatus,setOriginalStatus] = useState('draft');
+  const canEdit = canRead && (isNew ? canCreate : canUpdate && (originalStatus==='draft'||canPublish));
 
   const [loadingEntry, setLoadingEntry] = useState(!isNew);
   const [loadingType, setLoadingType] = useState(true);
@@ -926,7 +934,8 @@ export default function Editor() {
     if (isNew) {
       setTitle("");
       setSlug("");
-      setStatus(coreCfg.defaultStatus || "draft");
+      setStatus(canPublish ? (coreCfg.defaultStatus || "draft") : "draft");
+      setOriginalStatus("draft");
       setData({});
       setResolved(null);
       setLoadingEntry(false);
@@ -974,6 +983,7 @@ export default function Editor() {
           "version_of",
           "published_at",
           "_resolved",
+          "tenant_id",
         ]);
 
         Object.entries(entry || {}).forEach(([k, v]) => {
@@ -998,6 +1008,7 @@ export default function Editor() {
         setTitle(loadedTitle);
         setSlug(loadedSlug);
         setStatus(loadedStatus);
+        setOriginalStatus(loadedStatus);
         setData(entryData || {});
       } catch (err) {
         console.error("Failed to load entry", err);
@@ -1011,7 +1022,7 @@ export default function Editor() {
     return () => {
       cancelled = true;
     };
-  }, [isNew, typeSlug, entryId, coreCfg.defaultStatus]);
+  }, [isNew, typeSlug, entryId, coreCfg.defaultStatus, canPublish]);
 
   function saveBeforeNavigate(destination, message = "Save this entry before continuing?") {
     const shouldSave = window.confirm(
@@ -1051,6 +1062,7 @@ export default function Editor() {
   // Save / Delete
   // ---------------------------------------------------------------------------
   async function handleSave(e) {
+    if (!canEdit || (!canPublish && status !== "draft")) { e?.preventDefault?.(); return; }
     e.preventDefault();
     setError("");
     setSaveMessage("");
@@ -1139,6 +1151,7 @@ export default function Editor() {
           setTitle(loadedTitle);
           setSlug(loadedSlug);
           setStatus(loadedStatus);
+        setOriginalStatus(loadedStatus);
           setData(entryData);
 
           if (!pendingNavigation && loadedSlug && loadedSlug !== entryId) {
@@ -1163,6 +1176,7 @@ export default function Editor() {
   }
 
   async function handleDelete() {
+    if (!isNew && (!canDelete || (originalStatus!=="draft"&&!canPublish))) return;
     if (isNew) {
       navigate(`/admin/content/${typeSlug}`);
       return;
@@ -1266,7 +1280,7 @@ export default function Editor() {
     return prettyValue(v);
   }
 
-  const hideJson = !!settings?.hideJsonByRole?.[roleUpper];
+  const hideJson = roleUpper !== "ADMIN" || !!settings?.hideJsonByRole?.[roleUpper];
 
   if (overallLoading) {
     return <LoadingPanel label="Loading editor…" />;
@@ -1275,6 +1289,7 @@ export default function Editor() {
   // ---------------------------------------------------------------------------
   // Render
   // ---------------------------------------------------------------------------
+  if (!canRead || (isNew && !canCreate)) return <div className="su-card">You do not have access to this entry.</div>;
   return (
     <div className={`su-grid ${coreCfg.layout === "split" ? "cols-2" : "su-entry-layout-stacked"}`}>
       {!coreCfg.hidePreview && coreCfg.layout === "toggle" && (
@@ -1355,6 +1370,8 @@ export default function Editor() {
         )}
 
         <form id="serviceup-entry-form" onSubmit={handleSave}>
+          {!canEdit && <p role="status">Read-only entry</p>}
+          <fieldset disabled={!canEdit} style={{border:0,padding:0,margin:0,minWidth:0}}>
           {/* Core fields */}
           <div className={coreCfg.layout === "stacked" ? "su-entry-core-row" : ""} style={{ display: "grid", gap: 12, marginBottom: 20 }}>
             {!coreCfg.hideTitle && (
@@ -1396,8 +1413,8 @@ export default function Editor() {
                   onChange={(e) => setStatus(e.target.value)}
                 >
                   <option value="draft">Draft</option>
-                  <option value="published">Published</option>
-                  <option value="archived">Archived</option>
+                  <option value="published" disabled={!canPublish}>Published</option>
+                  <option value="archived" disabled={!canPublish}>Archived</option>
                 </select>
               </label>
             )}
@@ -1502,15 +1519,16 @@ export default function Editor() {
             ))}
           </div>
 
+          </fieldset>
           {/* Actions */}
           <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-            <button className="su-btn primary" type="submit" disabled={saving}>
+            {canEdit && <button className="su-btn primary" type="submit" disabled={saving}>
               {saving ? "Saving…" : coreCfg.formMode ? "Submit" : isNew ? "Create entry" : "Save entry"}
-            </button>
+            </button>}
             <button className="su-btn" type="button" onClick={() => navigate(-1)} disabled={saving}>
               Back
             </button>
-            <button
+            {(isNew || (canDelete && (originalStatus === "draft" || canPublish))) && <button
               className="su-btn"
               type="button"
               onClick={handleDelete}
@@ -1522,7 +1540,7 @@ export default function Editor() {
               }}
             >
               {isNew ? "Cancel" : "Delete"}
-            </button>
+            </button>}
           </div>
         </form>
       </div>}

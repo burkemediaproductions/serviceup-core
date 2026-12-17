@@ -1,3 +1,4 @@
+import {canContent,requireContent} from '../lib/contentAccess.js';
 // ServiceUp/api/routes/contentTypes.js
 import express from "express";
 
@@ -61,7 +62,8 @@ router.get("/", async (req, res) => {
     sql += " ORDER BY label_plural ASC";
 
     const { rows } = await req.db.query(sql, params);
-    res.json(rows);
+    const visible=[]; for (const row of rows) if (await canContent(req,"read",row.slug)) visible.push(row);
+    res.json(visible);
   } catch (err) {
     console.error("Error fetching content types", err);
     res.status(500).json({ error: "Failed to fetch content types" });
@@ -366,6 +368,7 @@ router.get("/:id", async (req, res) => {
       return res.status(404).json({ error: "Content type not found" });
     }
 
+    if (!await requireContent(req,res,"read",typeResult.rows[0].slug)) return;
     const fieldsResult = await req.db.query(
       `SELECT id, content_type_id, field_key, label, type, required, help_text, order_index, config
        FROM content_fields

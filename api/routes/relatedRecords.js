@@ -1,3 +1,4 @@
+import {canContent,requireContent} from '../lib/contentAccess.js';
 import { Router } from 'express';
 
 const router = Router();
@@ -26,6 +27,7 @@ router.get('/related-records/:targetType/:targetId', async (req, res) => {
     return res.status(400).json({ error: 'source_type and a valid relationship_field are required' });
   }
   try {
+    if (!await requireContent(req,res,'read',sourceType) || !await requireContent(req,res,'read',req.params.targetType)) return;
     const target = await req.db.query(
       `select e.id,e.slug from entries e join content_types ct on ct.id=e.content_type_id
        where ct.slug=$1 and (e.id::text=$2 or e.slug=$2) limit 1`,
@@ -65,8 +67,9 @@ router.get('/related-records/:targetType/:targetId', async (req, res) => {
     for (const def of relationFields) {
       const ids = [...new Set(result.rows.flatMap((row) => idsFromValue(row.data?.[def.field_key])))];
       if (!ids.length) continue;
-      const found = await req.db.query('select id,title,slug from entries where id=any($1::uuid[])', [ids]);
-      labels.set(def.field_key, Object.fromEntries(found.rows.map((row) => [row.id, row.title || row.slug || row.id])));
+      const found = await req.db.query('select e.id,e.title,e.slug,ct.slug as type_slug from entries e join content_types ct on ct.id=e.content_type_id where e.id=any($1::uuid[])', [ids]);
+      const visible=[]; for(const row of found.rows) if(await canContent(req,'read',row.type_slug)) visible.push(row);
+      labels.set(def.field_key, Object.fromEntries(visible.map(row=>[row.id,row.title||row.slug||row.id])));
     }
     res.json(result.rows.map((row) => ({
       ...row,

@@ -19,7 +19,7 @@ export default function ContentIndex() {
         const list = Array.isArray(res) ? res : res?.data || [];
         const normalized = list.map((t) => ({
           slug: t.slug || t.id || t.key,
-          name: t.name || t.label || t.title || t.slug || 'Untitled',
+          name: t.label_plural || t.name || t.label || t.title || t.slug || 'Untitled',
         }));
         setTypes(normalized);
       } catch (e) {

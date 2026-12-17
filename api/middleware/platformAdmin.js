@@ -9,9 +9,11 @@ const PLATFORM_ADMINS = new Set(
     .filter(Boolean),
 );
 
+export function isPlatformAdmin(user) {
+  return PLATFORM_ADMINS.has(String(user?.email || "").toLowerCase());
+}
 export default function platformAdmin(req, res, next) {
-  const email = String(req.user?.email || '').toLowerCase();
-  if (!email || !PLATFORM_ADMINS.has(email)) {
+  if (!isPlatformAdmin(req.user)) {
     return res.status(403).json({ error: 'Platform administrator access required' });
   }
   return next();

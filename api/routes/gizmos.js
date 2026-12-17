@@ -1,3 +1,4 @@
+import {checkPermission} from '../middleware/checkPermission.js';
 import express from 'express';
 
 /**
@@ -8,6 +9,7 @@ import express from 'express';
  * router behind your `authMiddleware` in the main API.
  */
 const router = express.Router();
+router.use("/gizmos",checkPermission("integrations.manage"));
 
 // List all gizmos.  Accepts optional query param `type` to filter by gizmo_type.
 router.get('/gizmos', async (req, res) => {

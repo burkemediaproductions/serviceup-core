@@ -1,9 +1,11 @@
+import {checkPermission} from '../middleware/checkPermission.js';
 // api/routes/taxonomies.js
 // Express router for tenant-scoped taxonomy CRUD.
 
 import express from 'express';
 
 const router = express.Router();
+router.use((req,res,next)=> req.method==="GET" ? next() : checkPermission("manage_content_types")(req,res,next));
 
 function mapRow(row) {
   return {

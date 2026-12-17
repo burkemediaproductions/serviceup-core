@@ -1,8 +1,14 @@
+import {permissionDefinitions,effectivePermission} from '../lib/contentAccess.js';
 // api/routes/permissions.js
 import { Router } from 'express';
 import { checkPermission, clearPermissionCache } from '../middleware/checkPermission.js';
 
 const router = Router();
+async function definitions(db, stored) {
+  const dynamic=await permissionDefinitions(db);
+  return [...stored.filter(p=>!dynamic.some(d=>d.slug===p.slug)),...dynamic];
+}
+const grantMap = rows => new Map(rows.map(row=>[row.permission_slug,row.allowed]));
 
 // GET /api/permissions
 // All permissions, all role mappings, all roles
@@ -22,8 +28,15 @@ router.get(
       );
 
       res.json({
-        permissions: perms.rows,
+        permissions: await definitions(req.db,perms.rows),
         role_permissions: rolePerms.rows,
+        effective_role_permissions: await (async()=>{
+          const defs=await definitions(req.db,perms.rows);
+          return roles.rows.flatMap(role=>{
+            const grants=grantMap(rolePerms.rows.filter(p=>p.role_slug===role.slug));
+            return defs.map(d=>({role_slug:role.slug,permission_slug:d.slug,allowed:effectivePermission(role.slug,grants,d)}));
+          });
+        })(),
         roles: roles.rows,
       });
     } catch (e) {
@@ -112,9 +125,9 @@ router.get(
         rolePerms.rows.map((r) => [r.permission_slug, r.allowed])
       );
 
-      const result = perms.rows.map((p) => ({
+      const result = (await definitions(req.db,perms.rows)).map((p) => ({
         ...p,
-        allowed: allowedMap.get(p.slug) === true,
+        allowed: effectivePermission(requestedRole,allowedMap,p),
       }));
 
       res.json(result);
@@ -133,11 +146,14 @@ router.post(
   async (req, res) => {
     const { role_slug, permission_slug, allowed } = req.body || {};
 
-    if (!role_slug || !permission_slug) {
+    if (!role_slug || !permission_slug || typeof allowed !== "boolean") {
       return res.status(400).json({ error: 'role_slug and permission_slug are required.' });
     }
 
     try {
+      const role=(await req.db.query('select slug from roles where slug=$1',[role_slug])).rows[0];
+      const stored=(await req.db.query('select * from permissions where slug=$1',[permission_slug])).rows;
+      if(!role || !(await definitions(req.db,stored)).some(d=>d.slug===permission_slug)) return res.status(400).json({error:'Unknown role or permission'});
       // Upsert based on (role_slug, permission_slug)
       const { rows } = await req.db.query(
         `insert into public.role_permissions (tenant_id, role_slug, permission_slug, allowed)

@@ -1,3 +1,4 @@
+import { canContent, requireContent, validStatus, needsPublish } from './lib/contentAccess.js';
 import express from 'express';
 import dotenv from 'dotenv';
 import bcrypt from 'bcryptjs';
@@ -605,6 +606,11 @@ function optionalAuth(req, res, next) {
 
 /* ----------------------- Entries ----------------------------------- */
 
+function denyRelatedWrite(req,message) {
+  req.rollbackContentWrite=true;
+  const error=new Error(message);error.code='CONTENT_WRITE_FORBIDDEN';throw error;
+}
+
 function relationshipIds(value) {
   const values = Array.isArray(value) ? value : [value];
   return [...new Set(values.map((item) => {
@@ -620,7 +626,8 @@ function relationshipTargetSlug(config = {}) {
   return typeof raw === 'object' ? raw.slug || raw.content_type || raw.relatedType : raw;
 }
 
-async function createLinkedEntryForRelationship(db, config, sourceEntryId, targetEntryId) {
+async function createLinkedEntryForRelationship(req, config, sourceEntryId, targetEntryId) {
+  const db = req.db;
   const rule = config?.createLinkedEntry || config?.create_linked_entry;
   if (!rule || typeof rule !== 'object') return;
   const contentTypeSlug = String(rule.contentType || rule.content_type || '').trim();
@@ -636,6 +643,7 @@ async function createLinkedEntryForRelationship(db, config, sourceEntryId, targe
   )).rows[0];
   if (exists) return;
 
+  if (!await canContent(req,'read',contentTypeSlug) || !await canContent(req,'create',contentTypeSlug) || !await canContent(req,'publish',contentTypeSlug)) denyRelatedWrite(req,'Permission denied for automatic linked entry');
   const people = (await db.query('select id,title from entries where id=any($1::uuid[])', [[sourceEntryId, targetEntryId]])).rows;
   const sourceTitle = people.find((entry) => entry.id === sourceEntryId)?.title || 'Surrogate';
   const targetTitle = people.find((entry) => entry.id === targetEntryId)?.title || 'Intended Parent';
@@ -651,7 +659,8 @@ async function createLinkedEntryForRelationship(db, config, sourceEntryId, targe
   );
 }
 
-async function syncTwoWayRelationships(db, typeId, entryId, previousData = {}, nextData = {}) {
+async function syncTwoWayRelationships(req, typeId, entryId, previousData = {}, nextData = {}) {
+  const db = req.db;
   const definitions = (await db.query(
     `select field_key,config from content_fields
      where content_type_id=$1 and lower(type) in ('relation','relationship')`,
@@ -678,6 +687,11 @@ async function syncTwoWayRelationships(db, typeId, entryId, previousData = {}, n
     const newIds = relationshipIds(nextData?.[definition.field_key]);
     const removed = oldIds.filter((id) => !newIds.includes(id));
     const added = newIds.filter((id) => !oldIds.includes(id));
+    if (removed.length || added.length) {
+      if (!await canContent(req,'read',targetSlug) || !await canContent(req,'update',targetSlug)) denyRelatedWrite(req,'Permission denied for inverse relationship');
+      const targets = (await db.query('select status from entries where id=any($1::uuid[]) and content_type_id=$2 for update',[[...removed,...added],targetType.id])).rows;
+      if (targets.some(row=>needsPublish(String(row.status||'').toLowerCase(),null)) && !await canContent(req,'publish',targetSlug)) denyRelatedWrite(req,'Permission denied for published inverse relationship');
+    }
     const inverseConfig = inverseDefinition.config || {};
     const inverseMultiple = inverseConfig.multiple === true;
 
@@ -722,7 +736,7 @@ async function syncTwoWayRelationships(db, typeId, entryId, previousData = {}, n
     // safely backfills a missing Match/Journey the next time either record is
     // saved; the helper is idempotent and will not duplicate an existing case.
     for (const targetId of newIds) {
-      await createLinkedEntryForRelationship(db, config, entryId, targetId);
+      await createLinkedEntryForRelationship(req, config, entryId, targetId);
     }
   }
 }
@@ -745,6 +759,7 @@ app.get('/api/content/:slug', optionalAuth, async (req, res) => {
     if (!req.user && typeRows[0].public_read_enabled !== true) {
       return res.status(404).json({ error: 'Content type not found' });
     }
+    if (req.user && !await requireContent(req,res,'read',slug)) return;
     const { rows: entries } = await req.db.query(
       `SELECT * FROM entries
         WHERE content_type_id = $1
@@ -753,7 +768,7 @@ app.get('/api/content/:slug', optionalAuth, async (req, res) => {
       [typeId, !!req.user]
     );
 
-    await attachResolvedUsersToEntries(req.db, req.tenantId, typeId, entries);
+    if (req.user) await attachResolvedUsersToEntries(req.db, req.tenantId, typeId, entries);
     res.json(entries);
   } catch (err) {
     console.error('[GET /api/content/:slug] error', err);
@@ -783,6 +798,8 @@ app.post('/api/content/:slug', authMiddleware, async (req, res) => {
     if (!ctRows.length) return res.status(404).json({ error: 'Content type not found' });
 
     const typeId = ctRows[0].id;
+    if (!await requireContent(req,res,'create',typeSlug)) return;
+    if (!await requireContent(req,res,'read',typeSlug)) return;
 
     const roleUpper = String(req.user?.role || 'VIEWER').toUpperCase();
     const core = await getEffectiveEditorCoreForType(req.db, typeId, roleUpper);
@@ -805,7 +822,9 @@ app.post('/api/content/:slug', authMiddleware, async (req, res) => {
     const configuredDefaultStatus = ['draft', 'published', 'archived'].includes(String(core?.defaultStatus || '').toLowerCase())
       ? String(core.defaultStatus).toLowerCase()
       : 'draft';
-    const finalStatus = typeof status === 'string' && status.trim() ? status.trim() : configuredDefaultStatus;
+    const finalStatus = typeof status === 'string' && status.trim() ? status.trim().toLowerCase() : configuredDefaultStatus;
+    if (!validStatus(finalStatus)) return res.status(400).json({error:'Invalid entry status'});
+    if (needsPublish(null,finalStatus) && !await requireContent(req,res,'publish',typeSlug)) return;
 
     const { rows: fieldsRows } = await req.db.query(
       'SELECT field_key AS key, type FROM content_fields WHERE content_type_id = $1',
@@ -821,12 +840,13 @@ app.post('/api/content/:slug', authMiddleware, async (req, res) => {
       [typeId, safeTitle, finalSlug, finalStatus, normalizedData]
     );
 
-    await syncTwoWayRelationships(req.db, typeId, rows[0].id, {}, normalizedData);
+    await syncTwoWayRelationships(req, typeId, rows[0].id, {}, normalizedData);
 
     await attachResolvedUsersToEntries(req.db, req.tenantId, typeId, rows[0]);
     scheduleSiteRebuild(req.tenant, `created ${typeSlug}/${finalSlug}`);
     res.status(201).json(rows[0]);
   } catch (err) {
+    if(err.code==='CONTENT_WRITE_FORBIDDEN') return res.status(403).json({error:err.message});
     console.error('[POST /api/content/:slug] error', err);
     if (err.code === '23505') {
       return res.status(409).json({
@@ -855,6 +875,7 @@ app.get('/api/content/:slug/:id', authMiddleware, async (req, res) => {
     if (!ctRows.length) return res.status(404).json({ error: 'Content type not found' });
 
     const typeId = ctRows[0].id;
+    if (!await requireContent(req,res,'read',typeSlug)) return;
 
     const entryQuery = isUuid(id)
       ? `SELECT * FROM entries WHERE id = $1 AND content_type_id = $2 LIMIT 1`
@@ -894,6 +915,8 @@ app.put('/api/content/:slug/:id', authMiddleware, async (req, res) => {
     if (!ctRows.length) return res.status(404).json({ error: 'Content type not found' });
 
     const typeId = ctRows[0].id;
+    if (!await requireContent(req,res,'read',typeSlug)) return;
+    if (!await requireContent(req,res,'update',typeSlug)) return;
 
     const roleUpper = String(req.user?.role || 'VIEWER').toUpperCase();
     const core = await getEffectiveEditorCoreForType(req.db, typeId, roleUpper);
@@ -913,7 +936,7 @@ app.put('/api/content/:slug/:id', authMiddleware, async (req, res) => {
     const finalSlug =
       typeof entrySlug === 'string' && entrySlug.trim() ? entrySlug.trim() : slugify(safeTitle);
 
-    const finalStatus = typeof status === 'string' && status.trim() ? status.trim() : 'draft';
+    let finalStatus = typeof status === 'string' && status.trim() ? status.trim().toLowerCase() : null;
 
     const { rows: fieldsRows } = await req.db.query(
       'SELECT field_key AS key, type FROM content_fields WHERE content_type_id = $1',
@@ -924,11 +947,16 @@ app.put('/api/content/:slug/:id', authMiddleware, async (req, res) => {
 
     const previous = await req.db.query(
       isUuid(id)
-        ? 'select id,data from entries where id=$1 and content_type_id=$2 limit 1'
-        : 'select id,data from entries where slug=$1 and content_type_id=$2 limit 1',
+        ? 'select id,data,status from entries where id=$1 and content_type_id=$2 limit 1 for update'
+        : 'select id,data,status from entries where slug=$1 and content_type_id=$2 limit 1 for update',
       [id, typeId]
     );
 
+    if (!previous.rows.length) return res.status(404).json({error:'Entry not found'});
+    finalStatus ??= String(previous.rows[0].status || 'draft').toLowerCase();
+    if (!validStatus(finalStatus)) return res.status(400).json({error:'Invalid entry status'});
+    if (needsPublish(String(previous.rows[0].status || '').toLowerCase(),finalStatus) &&
+        !await requireContent(req,res,'publish',typeSlug)) return;
     const updated = isUuid(id)
       ? await req.db.query(
           `UPDATE entries
@@ -948,7 +976,7 @@ app.put('/api/content/:slug/:id', authMiddleware, async (req, res) => {
     if (!updated.rows.length) return res.status(404).json({ error: 'Entry not found' });
 
     await syncTwoWayRelationships(
-      req.db,
+      req,
       typeId,
       updated.rows[0].id,
       previous.rows[0]?.data || {},
@@ -959,6 +987,7 @@ app.put('/api/content/:slug/:id', authMiddleware, async (req, res) => {
     scheduleSiteRebuild(req.tenant, `updated ${typeSlug}/${finalSlug}`);
     res.json(updated.rows[0]);
   } catch (err) {
+    if(err.code==='CONTENT_WRITE_FORBIDDEN') return res.status(403).json({error:err.message});
     console.error('[PUT /api/content/:slug/:id] error', err);
     if (err.code === '23505') {
       return res.status(409).json({
@@ -986,14 +1015,16 @@ app.delete('/api/content/:slug/:id', authMiddleware, async (req, res) => {
     );
     if (!typeRes.rows.length) return res.status(404).json({ error: 'Not found' });
     const typeId = typeRes.rows[0].id;
+    if (!await requireContent(req,res,'read',slug) || !await requireContent(req,res,'delete',slug)) return;
     const existing = await req.db.query(
       isUuid(id)
-        ? 'select id,data from entries where id=$1 and content_type_id=$2 limit 1'
-        : 'select id,data from entries where slug=$1 and content_type_id=$2 limit 1',
+        ? 'select id,data,status from entries where id=$1 and content_type_id=$2 limit 1 for update'
+        : 'select id,data,status from entries where slug=$1 and content_type_id=$2 limit 1 for update',
       [id, typeId]
     );
     if (!existing.rows.length) return res.status(404).json({ error: 'Not found' });
-    await syncTwoWayRelationships(req.db, typeId, existing.rows[0].id, existing.rows[0].data || {}, {});
+    if (needsPublish(String(existing.rows[0].status||'').toLowerCase(),null) && !await requireContent(req,res,'publish',slug)) return;
+    await syncTwoWayRelationships(req, typeId, existing.rows[0].id, existing.rows[0].data || {}, {});
 
     if (isUuid(id)) {
       await req.db.query('DELETE FROM entry_versions WHERE entry_id = $1', [id]);
@@ -1022,6 +1053,7 @@ app.delete('/api/content/:slug/:id', authMiddleware, async (req, res) => {
     scheduleSiteRebuild(req.tenant, `deleted ${slug}/${id}`);
     res.json({ ok: true });
   } catch (err) {
+    if(err.code==='CONTENT_WRITE_FORBIDDEN') return res.status(403).json({error:err.message});
     console.error('[DELETE /api/content/:slug/:id]', err);
     res.status(500).json({ error: 'Server error' });
   }
@@ -1030,10 +1062,13 @@ app.delete('/api/content/:slug/:id', authMiddleware, async (req, res) => {
 app.delete('/api/content/:id', authMiddleware, async (req, res) => {
   const { id } = req.params;
   try {
-    const existing = await req.db.query('select id,content_type_id,data from entries where id=$1 limit 1', [id]);
+    const existing = await req.db.query('select e.id,e.content_type_id,e.data,e.status,ct.slug as type_slug from entries e join content_types ct on ct.id=e.content_type_id where e.id=$1 limit 1 for update of e', [id]);
     if (!existing.rows.length) return res.status(404).json({ error: 'Not found' });
+    const slug=existing.rows[0].type_slug;
+    if (!await requireContent(req,res,'read',slug) || !await requireContent(req,res,'delete',slug)) return;
+    if (needsPublish(String(existing.rows[0].status||'').toLowerCase(),null) && !await requireContent(req,res,'publish',slug)) return;
     await syncTwoWayRelationships(
-      req.db,
+      req,
       existing.rows[0].content_type_id,
       existing.rows[0].id,
       existing.rows[0].data || {},
@@ -1045,6 +1080,7 @@ app.delete('/api/content/:id', authMiddleware, async (req, res) => {
     scheduleSiteRebuild(req.tenant, `deleted entry ${id}`);
     res.json({ ok: true });
   } catch (err) {
+    if(err.code==='CONTENT_WRITE_FORBIDDEN') return res.status(403).json({error:err.message});
     console.error('[DELETE /api/content/:id]', err);
     res.status(500).json({ error: 'Server error' });
   }

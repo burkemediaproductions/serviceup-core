@@ -113,7 +113,7 @@ export async function tenantDatabaseSession(req, res, next) {
     req.db = client;
     req.tenantId = tenantId;
 
-    res.on('finish', () => void close(res.statusCode < 500));
+    res.on('finish', () => void close(res.statusCode < 500 && !req.rollbackContentWrite));
     res.on('close', () => void close(false));
     return next();
   } catch (error) {

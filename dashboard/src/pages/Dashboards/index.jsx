@@ -1,8 +1,10 @@
 // admin/src/pages/Dashboards/index.jsx
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useDashboard } from "../../hooks/useDashboard";
 import { useAuth } from "../../context/AuthContext";
 import { useSettings } from "../../context/SettingsContext";
+import {visibleNav} from "../../lib/navigationAccess";
+import {api} from "../../lib/api";
 
 // Basic library of widget "types" the builder can create
 const WIDGET_LIBRARY = [
@@ -63,7 +65,7 @@ function getCurrentRole() {
 }
 
 export default function DashboardPage() {
-  const { user } = useAuth();
+  const { user,permissions } = useAuth();
   const { settings } = useSettings();
   const {
     widgets,
@@ -80,8 +82,15 @@ export default function DashboardPage() {
   const [editingId, setEditingId] = useState(null);
   const [draft, setDraft] = useState(null);
 
-  const currentRole = getCurrentRole();
+  const currentRole = String(user?.role || "VIEWER").toUpperCase();
   const canCustomize = currentRole === "ADMIN";
+  const [dashboardRoles,setDashboardRoles]=useState(DASHBOARD_ROLES);
+  useEffect(()=>{
+    if(!canCustomize)return;
+    let cancelled=false;
+    api.get('/api/roles').then(rows=>{if(!cancelled&&Array.isArray(rows))setDashboardRoles(rows.map(r=>r.slug));}).catch(()=>{});
+    return ()=>{cancelled=true};
+  },[canCustomize]);
   const fullName = String(user?.name || '').trim();
   const nameParts = fullName.split(/\s+/).filter(Boolean);
   const userName = String(user?.email || 'there').split('@')[0];
@@ -165,12 +174,12 @@ export default function DashboardPage() {
           <p className="su-help">Optional tokens: <code>{'{{name}}'}</code>, <code>{'{{name_first}}'}</code>, <code>{'{{name_last}}'}</code>, <code>{'{{user_name}}'}</code>, and <code>{'{{date}}'}</code>.</p>
         )}
 
-        {editingId === id && draft && <div className="su-card--soft" style={{padding:12,marginBottom:12}}><label className="su-label">Widget title<input className="su-input" value={draft.title || ''} onChange={(e)=>setDraft({...draft,title:e.target.value})}/></label><fieldset className="su-fieldset"><legend>Visible to roles</legend><div style={{display:'flex',gap:16,flexWrap:'wrap'}}>{DASHBOARD_ROLES.map((role)=><label key={role} className="su-checkbox-row"><input type="checkbox" checked={(draft.roles||[]).map((value)=>String(value).toUpperCase()).includes(role)} onChange={(e)=>{const current=(draft.roles||[]).map((value)=>String(value).toUpperCase());setDraft({...draft,roles:e.target.checked?Array.from(new Set([...current,role])):current.filter((value)=>value!==role)})}}/>{role.charAt(0)+role.slice(1).toLowerCase()}</label>)}</div><small className="su-text-muted">Choose every role that should see this widget.</small></fieldset>{type === 'html-block' && <label className="su-label">HTML content<textarea className="su-input" rows="5" value={draft.config?.html || ''} onChange={(e)=>setDraft({...draft,config:{...draft.config,html:e.target.value}})}/></label>}{type === 'quick-links' && <div><strong>Quick links</strong>{(draft.config?.links||[]).map((link,index)=><div key={link.id||index} style={{display:'grid',gridTemplateColumns:'1fr 1fr auto',gap:8}}><input className="su-input" value={link.label||''} onChange={(e)=>setDraft({...draft,config:{...draft.config,links:draft.config.links.map((x,i)=>i===index?{...x,label:e.target.value}:x)}})}/><input className="su-input" value={link.href||''} onChange={(e)=>setDraft({...draft,config:{...draft.config,links:draft.config.links.map((x,i)=>i===index?{...x,href:e.target.value}:x)}})}/><button className="su-btn danger" onClick={()=>setDraft({...draft,config:{...draft.config,links:draft.config.links.filter((_,i)=>i!==index)}})}>Remove</button></div>)}<button className="su-btn" onClick={()=>setDraft({...draft,config:{...draft.config,links:[...(draft.config?.links||[]),{id:`link-${Date.now()}`,label:'New link',href:'/'}]}})}>+ Add link</button></div>}<div style={{display:'flex',gap:8,marginTop:10}}><button className="su-btn primary" onClick={()=>{updateWidget(id,{title:draft.title,config:draft.config,roles:draft.roles||[]});setEditingId(null);setDraft(null)}}>Save Widget</button><button className="su-btn" onClick={()=>{setEditingId(null);setDraft(null)}}>Cancel</button></div></div>}
+        {editingId === id && draft && <div className="su-card--soft" style={{padding:12,marginBottom:12}}><label className="su-label">Widget title<input className="su-input" value={draft.title || ''} onChange={(e)=>setDraft({...draft,title:e.target.value})}/></label><fieldset className="su-fieldset"><legend>Visible to roles</legend><div style={{display:'flex',gap:16,flexWrap:'wrap'}}>{dashboardRoles.map((role)=><label key={role} className="su-checkbox-row"><input type="checkbox" checked={(draft.roles||[]).map((value)=>String(value).toUpperCase()).includes(role)} onChange={(e)=>{const current=(draft.roles||[]).map((value)=>String(value).toUpperCase());setDraft({...draft,roles:e.target.checked?Array.from(new Set([...current,role])):current.filter((value)=>value!==role)})}}/>{role.charAt(0)+role.slice(1).toLowerCase()}</label>)}</div><small className="su-text-muted">Choose every role that should see this widget.</small></fieldset>{type === 'html-block' && <label className="su-label">HTML content<textarea className="su-input" rows="5" value={draft.config?.html || ''} onChange={(e)=>setDraft({...draft,config:{...draft.config,html:e.target.value}})}/></label>}{type === 'quick-links' && <div><strong>Quick links</strong>{(draft.config?.links||[]).map((link,index)=><div key={link.id||index} style={{display:'grid',gridTemplateColumns:'1fr 1fr auto',gap:8}}><input className="su-input" value={link.label||''} onChange={(e)=>setDraft({...draft,config:{...draft.config,links:draft.config.links.map((x,i)=>i===index?{...x,label:e.target.value}:x)}})}/><input className="su-input" value={link.href||''} onChange={(e)=>setDraft({...draft,config:{...draft.config,links:draft.config.links.map((x,i)=>i===index?{...x,href:e.target.value}:x)}})}/><button className="su-btn danger" onClick={()=>setDraft({...draft,config:{...draft.config,links:draft.config.links.filter((_,i)=>i!==index)}})}>Remove</button></div>)}<button className="su-btn" onClick={()=>setDraft({...draft,config:{...draft.config,links:[...(draft.config?.links||[]),{id:`link-${Date.now()}`,label:'New link',href:'/'}]}})}>+ Add link</button></div>}<div style={{display:'flex',gap:8,marginTop:10}}><button className="su-btn primary" onClick={()=>{updateWidget(id,{title:draft.title,config:draft.config,roles:draft.roles||[]});setEditingId(null);setDraft(null)}}>Save Widget</button><button className="su-btn" onClick={()=>{setEditingId(null);setDraft(null)}}>Cancel</button></div></div>}
 
         <div className="su-dashboard-widget__body">
           {type === "quick-links" && (
             <ul className="su-dashboard-quicklinks">
-              {(config.links || []).map((link) => (
+              {(config.links || []).filter(link=>visibleNav({...link,to:link.href},user,permissions)).map((link) => (
                 <li key={link.id || link.href}>
                   <a href={link.href} className="su-link">
                     {link.label || link.href}

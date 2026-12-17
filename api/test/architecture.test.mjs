@@ -107,7 +107,8 @@ test('Menu management has an independent assignable permission', () => {
   assert.match(route, /checkPermission\('menus\.manage'\)/);
   assert.doesNotMatch(route, /checkPermission\('manage_content_types'\)/);
   assert.match(app, /RequirePermission slug="menus\.manage"/);
-  assert.match(sidebar, /useHasPermission\("menus\.manage"\)/);
+  assert.match(sidebar, /visibleNav\(item,user,permissions\)/);
+  assert.match(read('dashboard/src/lib/navigationAccess.js'), /path==='\/admin\/menus'\)return 'menus\.manage'/);
   assert.match(migration, /'menus\.manage', 'Manage menus'/);
 });
 test('branding is cached and applied before the dashboard first paint', () => {

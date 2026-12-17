@@ -71,6 +71,8 @@ export function AuthProvider({ children }) {
 
   // When user + token present, load permissions for their role
   useEffect(() => {
+    let cancelled=false;
+    setPermissions([]);
     async function loadPermissions() {
       if (!user?.role || !token) {
         setPermissions([]);
@@ -84,16 +86,17 @@ export function AuthProvider({ children }) {
         // Expect: [{ slug, ..., allowed }]
         const granted = (res || [])
           .filter((p) => p.allowed);
-        setPermissions(granted);
+        if (!cancelled) setPermissions(granted);
       } catch (err) {
         console.error('[AuthProvider] Failed to load permissions', err);
-        setPermissions([]);
+        if (!cancelled) setPermissions([]);
       } finally {
-        setLoadingPermissions(false);
+        if (!cancelled) setLoadingPermissions(false);
       }
     }
 
     loadPermissions();
+    return ()=>{cancelled=true};
   }, [user?.role, token]);
 
   // Optional helpers (you can wire your Login page to these later)
