@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
+import {useAuth} from '../../context/AuthContext';
+import YouTubeSync from './YouTubeSync';
 
 const emptyStripe = {
   is_enabled: true,
@@ -37,6 +39,7 @@ function Field({ label, value, onChange, type = 'text', placeholder = '' }) {
 }
 
 export default function IntegrationsSettings() {
+  const {user}=useAuth();
   const [stripe, setStripe] = useState(emptyStripe);
   const [fitdegree, setFitDegree] = useState(emptyFitDegree);
   const [loading, setLoading] = useState(true);
@@ -182,6 +185,7 @@ export default function IntegrationsSettings() {
           {saving === 'fitdegree' ? 'Saving…' : 'Save fitDegree'}
         </button>
       </div>
+      {String(user?.role || '').toUpperCase() === 'ADMIN' && <YouTubeSync/>}
     </div>
   );
 }

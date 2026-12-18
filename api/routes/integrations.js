@@ -37,6 +37,7 @@ router.get('/:slug', checkPermission('integrations.manage'), async (req, res) =>
 });
 
 router.put('/:slug', checkPermission('integrations.manage'), async (req, res) => {
+  if (req.params.slug === 'youtube-sync') return res.status(400).json({ error: 'Use the YouTube Sync Gizmo to change these settings.' });
   const { config = {}, credentials, is_enabled = true } = req.body || {};
   if (!config || typeof config !== 'object' || Array.isArray(config)) {
     return res.status(400).json({ error: 'config must be an object' });
@@ -86,6 +87,7 @@ router.put('/:slug', checkPermission('integrations.manage'), async (req, res) =>
 });
 
 router.delete('/:slug', checkPermission('integrations.manage'), async (req, res) => {
+  if (req.params.slug === 'youtube-sync') return res.status(400).json({ error: 'Use the YouTube Sync Gizmo to change these settings.' });
   try {
     const result = await req.db.query(
       'delete from tenant_integrations where slug = $1',
