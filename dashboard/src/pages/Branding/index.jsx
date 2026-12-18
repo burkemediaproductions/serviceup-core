@@ -7,6 +7,7 @@ const defaults = {
   app_name: 'ServiceUp', logoUrl: '', faviconUrl: '', appIconUrl: '',
   topbarLogoUrl: '', sidebarLogoUrl: '', loginLogoUrl: '', loadingImageUrl: '',
   showTopbarLogo: true, showSidebarLogo: true, showLoginLogo: true, showTopbarTitle: true,
+  loginHeading: '', loginHelperText: '', showLoginHelperText: true,
   sidebarCloseContent: '✕',
   poweredByText: 'Powered by ServiceUp', poweredByUrl: 'https://serviceup.tech',
   customCss: '', theme: DEFAULT_THEME,
@@ -126,6 +127,21 @@ export default function BrandingPage() {
         <label className="su-label">Powered-by text<input className="su-input" value={form.poweredByText || ''} onChange={(event) => setForm({ ...form, poweredByText: event.target.value })} /></label>
         <label className="su-label">Powered-by URL<input className="su-input" value={form.poweredByUrl || ''} onChange={(event) => setForm({ ...form, poweredByUrl: event.target.value })} /></label>
       </div>
+    </section>
+
+    <section className="su-card su-brand-section">
+      <h2>Login Screen</h2>
+      <label className="su-label">Heading
+        <input className="su-input" maxLength={120} value={form.loginHeading || ''} placeholder={`${form.appName || form.app_name || 'ServiceUp'} Login`} onChange={(event) => setForm({ ...form, loginHeading: event.target.value })} />
+      </label>
+      <label className="su-label">Helper text
+        <input className="su-input" maxLength={240} value={form.loginHelperText || ''} placeholder="Sign in to your workspace." onChange={(event) => setForm({ ...form, loginHelperText: event.target.value })} />
+      </label>
+      <label className="su-toggle-field">
+        <input type="checkbox" checked={form.showLoginHelperText !== false} onChange={(event) => setForm({ ...form, showLoginHelperText: event.target.checked })} />
+        <span>Show helper text</span>
+      </label>
+      <p className="su-help">Leave either field blank to use its default.</p>
     </section>
 
     <section className="su-card su-brand-section">

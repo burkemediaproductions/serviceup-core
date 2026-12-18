@@ -116,10 +116,14 @@ export default function LoginPage() {
         }}
       >
         {settings?.showLoginLogo !== false && loginLogo && <img className="su-brand-logo su-brand-logo--login" src={loginLogo} alt={settings?.appName || settings?.app_name || 'ServiceUp'} />}
-        <h1 style={{ marginTop: 0, marginBottom: 8 }}>{settings?.appName || settings?.app_name || 'ServiceUp'} Login</h1>
-        <p style={{ marginTop: 0, opacity: 0.8, fontSize: 14 }}>
-          Sign in to manage your clients, content, dashboard, and more.
-        </p>
+        <h1 style={{ marginTop: 0, marginBottom: 8 }}>
+          {settings?.loginHeading?.trim() || `${settings?.appName || settings?.app_name || 'ServiceUp'} Login`}
+        </h1>
+        {settings?.showLoginHelperText !== false && (
+          <p style={{ marginTop: 0, opacity: 0.8, fontSize: 14 }}>
+            {settings?.loginHelperText?.trim() || 'Sign in to your workspace.'}
+          </p>
+        )}
 
         {sessionNotice && !error && (
           <div className="su-alert" style={{ marginBottom: 12, fontSize: 14 }} role="status">
